@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Test stub for systemctl --user. Known units: a.service and b.service
+# (simple), once.service (oneshot, no RemainAfterExit) and masked.service;
+# every other unit is not-found, as a system unit is to the user manager.
+#   systemctl --user show -p PROP... [--value] [--] [UNIT]
+#   systemctl --user start|stop [--] UNIT
+# State: $PMM_STUB_STATE/unit_<unit> (active/inactive, default inactive).
+# PMM_STUB_SYSTEMCTL_CRASHLOOP=1: a started unit sits in activating/auto-restart
+# (or set its state file to crashloop).
+[[ "${1:-}" == --user ]] || { echo "stub systemctl: only --user is supported: $*" >&2; exit 2; }
+shift
+cmd="${1:-}"
+shift
+props=() value=0 unit=""
+while (( $# )); do
+    case "$1" in
+        -p) props+=("$2"); shift ;;
+        --value) value=1 ;;
+        --) ;;
+        *) unit="$1" ;;
+    esac
+    shift
+done
+
+load_state() {
+    case "$1" in
+        a.service|b.service|once.service) echo loaded ;;
+        masked.service) echo masked ;;
+        *) echo not-found ;;
+    esac
+}
+active_state() { cat "${PMM_STUB_STATE:?}/unit_$1" 2>/dev/null || echo inactive; }
+prop() {
+    local s
+    case "$1" in
+        Version)   echo 255 ;;
+        LoadState) load_state "$unit" ;;
+        Type)      [[ "$unit" == once.service ]] && echo oneshot || echo simple ;;
+        RemainAfterExit) echo no ;;
+        CanStart|CanStop) echo yes ;;
+        ActiveState)
+            s="$(active_state "$unit")"
+            [[ "$s" == crashloop ]] && echo activating || echo "$s" ;;
+        SubState)
+            case "$(active_state "$unit")" in
+                active) echo running ;; crashloop) echo auto-restart ;; *) echo dead ;;
+            esac ;;
+        *) echo "stub systemctl: unsupported property $1" >&2; exit 2 ;;
+    esac
+}
+
+case "$cmd" in
+    show)
+        for p in "${props[@]}"; do
+            if (( value )); then prop "$p"; else printf '%s=%s\n' "$p" "$(prop "$p")"; fi
+        done ;;
+    start|stop)
+        if [[ "$(load_state "$unit")" != loaded ]]; then
+            echo "Failed to $cmd $unit: Unit $unit not found." >&2
+            exit 5
+        fi
+        s=inactive
+        if [[ "$cmd" == start ]]; then
+            s=active
+            [[ "${PMM_STUB_SYSTEMCTL_CRASHLOOP:-0}" == 1 ]] && s=crashloop
+        fi
+        echo "$s" > "$PMM_STUB_STATE/unit_$unit" ;;
+    *) echo "stub systemctl: unsupported: $cmd" >&2; exit 2 ;;
+esac
