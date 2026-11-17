@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# pmm: Power Mode Manager command-line entry point.
+set -uo pipefail
+
+PMM_ROOT="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
+# shellcheck source=SCRIPTDIR/../lib/core.sh
+source "$PMM_ROOT/lib/core.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: pmm COMMAND
+
+Commands:
+  status       Show AC state, battery and the profile that applies now
+  help         Show this help
+  --version    Show the version
+
+Exit codes: 0 ok, 1 a setting failed, 2 usage or config error.
+EOF
+}
+
+cmd_status() {
+    pmm_detect_ac
+    pmm_detect_battery
+
+    case "$PMM_AC_STATE" in
+        ac)      printf 'AC:       plugged in (%s)\n' "$PMM_AC_SUPPLY" ;;
+        battery) printf 'AC:       unplugged (%s)\n' "$PMM_AC_SUPPLY" ;;
+        *)
+            if [[ -n "$PMM_AC_SUPPLY" ]]; then
+                printf 'AC:       unknown (%s unreadable)\n' "$PMM_AC_SUPPLY"
+            else
+                printf 'AC:       unknown (no Mains power supply found)\n'
+            fi ;;
+    esac
+
+    if [[ -n "$PMM_BAT_NAME" ]]; then
+        printf 'Battery:  %s%% %s (%s)\n' "${PMM_BAT_CAPACITY:-?}" "${PMM_BAT_STATUS:-?}" "$PMM_BAT_NAME"
+    else
+        printf 'Battery:  none found\n'
+    fi
+
+    if [[ "$PMM_AC_STATE" == none ]]; then
+        printf 'Profile:  none (nothing will be changed)\n'
+    else
+        printf 'Profile:  %s\n' "$PMM_AC_STATE"
+    fi
+}
+
+main() {
+    local cmd="${1:-}"
+    case "$cmd" in
+        help|-h|--help) usage; return 0 ;;
+        --version)      printf 'pmm %s\n' "$PMM_VERSION"; return 0 ;;
+        "")             usage >&2; return 2 ;;
+    esac
+
+    pmm_init_paths
+    pmm_config_load || return 2
+
+    case "$cmd" in
+        status) cmd_status ;;
+        *)
+            pmm_err "unknown command '$cmd'"
+            usage >&2
+            return 2 ;;
+    esac
+}
+
+main "$@"

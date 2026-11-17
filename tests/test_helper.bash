@@ -16,6 +16,27 @@ pmm_test_setup() {
     export XDG_CACHE_HOME="$root/cache"
     export XDG_RUNTIME_DIR="$root/runtime"
 
+    # Fake sysfs root; populate with fake_supply.
+    export PMM_SYSFS="${BATS_TEST_TMPDIR}/sys"
+    mkdir -p "$PMM_SYSFS/class/power_supply"
+
     # Stub commands shadow real ones.
     export PATH="${PMM_REPO}/tests/stubs:${PATH}"
+}
+
+# fake_supply NAME KEY=VALUE...  e.g. fake_supply ACAD type=Mains online=1
+fake_supply() {
+    local dir="$PMM_SYSFS/class/power_supply/$1" kv
+    shift
+    mkdir -p "$dir"
+    for kv in "$@"; do
+        printf '%s\n' "${kv#*=}" > "$dir/${kv%%=*}"
+    done
+}
+
+# Source core into the test shell with paths initialised.
+load_core() {
+    # shellcheck source=SCRIPTDIR/../lib/core.sh
+    source "$PMM_REPO/lib/core.sh"
+    pmm_init_paths
 }
