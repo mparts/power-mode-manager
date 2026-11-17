@@ -96,7 +96,7 @@ status_settings() {
 cmd_apply() {
     local dry=0 profile="" key
     local -a keys=()
-    local -A count=()
+    local -A count=() verdict=()
     while (( $# )); do
         case "$1" in
             --dry-run) dry=1 ;;
@@ -126,8 +126,9 @@ cmd_apply() {
 
     if (( dry )); then
         printf 'Plan for profile %s (dry run, nothing changes):\n' "$profile"
+        pmm_options_verdicts 1 verdict "${keys[@]}"
         for key in "${keys[@]}"; do
-            ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 1 )
+            ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 1 "${verdict[$key]:-check}" )
             pmm_count_rc "$?" count
         done
         (( ${count[failed]:-0} == 0 ))
@@ -137,8 +138,9 @@ cmd_apply() {
     pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
     pmm_log_rotate
     pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
+    pmm_options_verdicts 0 verdict "${keys[@]}"
     for key in "${keys[@]}"; do
-        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 0 )
+        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 0 "${verdict[$key]:-check}" )
         pmm_count_rc "$?" count
     done
     pmm_log INFO core "profile $profile done (${count[failed]:-0} failed)"

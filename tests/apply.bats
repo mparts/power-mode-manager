@@ -99,6 +99,43 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [ "$(stub_get power_profile)" = power-saver ]
 }
 
+@test "apply: a bad module option is reported once and fails only that module" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    cp "$PMM_REPO"/lib/modules/power_profile.sh "$mods/"
+    cat > "$mods/fake.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_fake=(alpha beta)
+PMM_OPTS_fake=(mode)
+mod_fake_available() { :; }
+mod_fake_validate() {
+    [[ "$1" == mode && "$2" != good ]] && { echo "must be good"; return 1; }
+    printf '%s\n' "$2"
+}
+mod_fake_get() { cat "$PMM_STUB_STATE/fake_$1" 2>/dev/null || echo 0; }
+mod_fake_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/fake_$1"; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    write_profile ac 'power_profile = performance' 'alpha = 1' 'beta = 2' 'mode = bad'
+
+    run pmm apply --dry-run --profile ac
+    [ "$status" -eq 1 ]
+    [ "$(grep -c "mode: invalid value" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"alpha: not planned (invalid fake option)"* ]]
+    [[ "$output" == *"beta: not planned (invalid fake option)"* ]]
+
+    run pmm apply --profile ac
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"1 changed, 0 unchanged, 2 failed"* ]]
+    local log="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    [ "$(grep -c ERROR "$log")" -eq 1 ]
+    grep -q "ERROR fake          mode: invalid value 'bad': must be good" "$log"
+    grep -q "WARN  fake          alpha: not applied, invalid fake option" "$log"
+    [ "$(stub_get power_profile)" = performance ]
+    [ ! -e "$PMM_STUB_STATE/fake_alpha" ]
+    [ ! -e "$PMM_STUB_STATE/fake_beta" ]
+}
+
 @test "apply: prints a summary line, also when not on a terminal" {
     write_profile battery 'power_profile = power-saver' 'refresh_rate = 120'
     run pmm apply --profile battery
