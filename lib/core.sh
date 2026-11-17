@@ -474,19 +474,35 @@ pmm_options_verdicts() {
     return 0
 }
 
+# pmm_key_available MOD KEY -> 0 unless the module's optional
+# mod_<m>_key_available hook says this key's device is missing (reason on
+# stdout).
+pmm_key_available() {
+    declare -F "mod_${1}_key_available" >/dev/null || return 0
+    "mod_${1}_key_available" "$2"
+}
+
+# pmm_skip_key KEY MOD DRY MSG -> reports a skipped key (dry run: printed).
+pmm_skip_key() {
+    if [[ "$3" == 1 ]]; then
+        printf '%s: skipped (%s)\n' "$1" "$4"
+    else
+        pmm_log WARN "$2" "$1: skipped, ${4:-not available}"
+    fi
+}
+
 # pmm_apply_key KEY VALUE DRY_RUN [OPTS] -> runs design §8's flow for one key.
 # OPTS is the module's options verdict: check (default: check them here), ok
 # (already checked) or bad (already reported: the key is not applied).
 # Run it in a subshell: a failing module can't affect the others.
 # Returns a PMM_RC_* code: changed (or would change), unchanged, skipped
-# (module unavailable) or failed.
+# (module, or this key's device, unavailable) or failed.
 pmm_apply_key() {
     local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after
     mod="$(pmm_key_module "$key")" || return 1
 
     if ! msg="$("mod_${mod}_available")"; then
-        [[ "$dry" == 1 ]] && printf '%s: skipped (%s)\n' "$key" "$msg" && return "$PMM_RC_SKIPPED"
-        pmm_log WARN "$mod" "$key: skipped, ${msg:-not available}"
+        pmm_skip_key "$key" "$mod" "$dry" "$msg"
         return "$PMM_RC_SKIPPED"
     fi
     case "$opts" in
@@ -500,6 +516,12 @@ pmm_apply_key() {
         [[ "$dry" == 1 ]] && printf '%s: invalid value %s (%s)\n' "$key" "'$val'" "$want" && return 1
         pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
         return 1
+    fi
+    # Optional per-key check, after validate so a bad value is still reported:
+    # the module is there but this key's device isn't (e.g. no mic).
+    if ! msg="$(pmm_key_available "$mod" "$key")"; then
+        pmm_skip_key "$key" "$mod" "$dry" "$msg"
+        return "$PMM_RC_SKIPPED"
     fi
     if ! cur="$("mod_${mod}_get" "$key" "$want")"; then
         [[ "$dry" == 1 ]] && printf '%s: cannot read current value\n' "$key" && return 1

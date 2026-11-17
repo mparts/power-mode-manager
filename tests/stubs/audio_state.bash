@@ -5,6 +5,7 @@
 #   mic_mute.NAME  yes/no per source (default yes)
 # Nodes (wpctl id → name): 61 sink_a, 98 sink_b, 62 source_a (the only
 # source, always the default).
+# PMM_STUB_NO_SOURCE=1: there is no source (no mic, or mic disabled).
 st="${PMM_STUB_STATE:?}"
 # shellcheck disable=SC2034  # used by the stubs that source this
 declare -A id_name=([61]=sink_a [98]=sink_b [62]=source_a)
@@ -16,3 +17,4 @@ vol_get() { cat "$st/volume.$1" 2>/dev/null || echo 20; }
 vol_set() { echo "$2" > "$st/volume.$1"; }
 mute_get() { cat "$st/mic_mute.$1" 2>/dev/null || echo yes; }
 mute_set() { echo "$2" > "$st/mic_mute.$1"; }
+no_source() { [[ "${PMM_STUB_NO_SOURCE:-0}" == 1 ]]; }

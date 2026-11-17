@@ -15,8 +15,11 @@ node() {
     local id="$1"
     case "$id" in
         @DEFAULT_AUDIO_SINK@) default_sink; return ;;
-        @DEFAULT_AUDIO_SOURCE@) echo source_a; return ;;
+        @DEFAULT_AUDIO_SOURCE@)
+            no_source && { echo "Object '$id' not found" >&2; exit 1; }
+            echo source_a; return ;;
     esac
+    [[ "$id" == 62 ]] && no_source && { echo "Object '$id' not found" >&2; exit 1; }
     [[ "$id" =~ ^[0-9]+$ ]] || { echo "Error: '$id' is not a valid number" >&2; exit 1; }
     [[ -n "${id_name[$id]:-}" ]] || { echo "Object '$id' not found" >&2; exit 1; }
     echo "${id_name[$id]}"
@@ -26,6 +29,8 @@ if [[ "${1:-}" == status ]]; then
     d="$(default_sink)"
     ma=" " mb=" "
     [[ "$d" == sink_a ]] && ma="*" || mb="*"
+    src=""
+    no_source || src=$' │  *   62. Microphone                          [vol: 0.27 MUTED]\n'
     cat <<OUT
 PipeWire 'pipewire-0' [stub]
  └─ Clients:
@@ -40,8 +45,7 @@ Audio
  │  $mb   98. Headset                             [vol: 0.20]
  │  
  ├─ Sources:
- │  *   62. Microphone                          [vol: 0.27 MUTED]
- │  
+$src │  
  └─ Streams:
         77. player
 

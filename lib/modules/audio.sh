@@ -117,8 +117,18 @@ _audio_dev() {
     fi
 }
 
+# key_available KEY -> 0 if the key's default device (sink for volume, source
+# for mic) exists, else 1 with a reason, so core skips just that key.
+mod_audio_key_available() {
+    local be kind name
+    kind="$(_audio_kind "$1")"
+    be="$(_audio_backend)" || { printf '%s\n' "$be"; return 1; }
+    name="$(_audio_default_name "$be" "$kind")" || name=""
+    [[ -n "$name" ]] || { echo "no default $kind"; return 1; }
+}
+
 # validate volume N -> prints N@SINK; validate mic mute|unmute -> VALUE@SOURCE
-# (the current default device).
+# (the current default device). Only the value is checked, not the device.
 mod_audio_validate() {
     local val="$2" be kind name
     case "$1" in
@@ -133,11 +143,16 @@ mod_audio_validate() {
             esac ;;
         *) return 1 ;;
     esac
+    # Without a default device the plain value is returned; key_available
+    # (run next) then skips the key.
     kind="$(_audio_kind "$1")"
     be="$(_audio_backend)" || { printf '%s\n' "$be"; return 1; }
     name="$(_audio_default_name "$be" "$kind")" || name=""
-    [[ -n "$name" ]] || { echo "no default $kind"; return 1; }
-    printf '%s@%s\n' "$val" "$name"
+    if [[ -n "$name" ]]; then
+        printf '%s@%s\n' "$val" "$name"
+    else
+        printf '%s\n' "$val"
+    fi
 }
 
 # get KEY [VALUE@NAME]: the hint names the device (apply/restore); without

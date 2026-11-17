@@ -20,13 +20,17 @@ sink() {
     echo "$n"
 }
 source_() {
-    [[ "$1" == @DEFAULT_SOURCE@ || "$1" == source_a ]] ||
-        { echo "Failed to get source information: No such entity" >&2; exit 1; }
+    if no_source || [[ "$1" != @DEFAULT_SOURCE@ && "$1" != source_a ]]; then
+        echo "Failed to get source information: No such entity" >&2
+        exit 1
+    fi
     echo source_a
 }
 
 case "${1:-}" in
-    info) printf 'Server Name: stub\nDefault Sink: %s\nDefault Source: source_a\n' "$(default_sink)" ;;
+    info)
+        printf 'Server Name: stub\nDefault Sink: %s\n' "$(default_sink)"
+        no_source || echo "Default Source: source_a" ;;
     get-sink-volume)
         n="$(sink "${2:-}")" || exit 1
         v="$(vol_get "$n")"

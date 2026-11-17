@@ -139,6 +139,35 @@ restore_after_default_change() {
     [ "$(stub_get volume.sink_a)" = 20 ]
 }
 
+# #17: no mic skips just mic; volume still applies; a bad value is still
+# reported, not hidden by the skip.
+no_source_skips_mic() {
+    export PMM_STUB_NO_SOURCE=1
+    run pmm apply --dry-run --profile battery
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"mic: skipped (no default source)"* ]]
+
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    [ "$(stub_get volume.sink_a)" = 35 ]
+    log | grep -q 'mic: skipped, no default source'
+    ! grep -q '^mic' "$(saved_file)"
+
+    write_profile battery 'mic = maybe'
+    run pmm apply --profile battery
+    [ "$status" -eq 1 ]
+    log | grep -q "mic: invalid value 'maybe'"
+}
+
+@test "audio: no default source skips mic, volume still applies (wpctl)" {
+    no_source_skips_mic
+}
+
+@test "audio: no default source skips mic, volume still applies (pactl)" {
+    export PMM_STUB_WPCTL_FAIL=1
+    no_source_skips_mic
+}
+
 @test "audio: no audio server is skipped, not an error" {
     export PMM_STUB_WPCTL_FAIL=1 PMM_STUB_PACTL_FAIL=1
     run pmm apply --profile battery
