@@ -1,0 +1,13 @@
+Screen 0: minimum 8 x 8, current 2560 x 1600, maximum 32767 x 32767
+DP-0 disconnected (normal left inverted right x axis y axis)
+	ConnectorType: DisplayPort 
+HDMI-0 disconnected (normal left inverted right x axis y axis)
+	ConnectorType: HDMI 
+DP-2 connected primary 2560x1600+0+0 (normal left inverted right x axis y axis) 302mm x 188mm
+	Backlight: 31 
+		range: (0, 100)
+	ConnectorType: Panel 
+	ConnectorNumber: 0 
+   2560x1600     60.00*+ 165.00  
+eDP-1-1 disconnected (normal left inverted right x axis y axis)
+	CONNECTOR_ID: 431 

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Test stub for xrandr. Serves a copy of $PMM_STUB_XRANDR_FIXTURE kept in
+# $PMM_STUB_STATE/xrandr.txt; `--output O --mode M --rate R` moves the `*`
+# within O's mode M, and fails if M doesn't offer R.
+# PMM_STUB_XRANDR_IGNORE_SET=1 makes a set succeed without changing anything.
+state="${PMM_STUB_STATE:?}/xrandr.txt"
+[[ -f "$state" ]] || cp "${PMM_STUB_XRANDR_FIXTURE:?}" "$state"
+
+if [[ "${1:-}" == --query ]]; then
+    cat "$state"
+    exit 0
+fi
+if [[ "${1:-}" == --output && "${3:-}" == --mode && "${5:-}" == --rate && $# -eq 6 ]]; then
+    [[ "${PMM_STUB_XRANDR_IGNORE_SET:-0}" == 1 ]] && exit 0
+    awk -v out="$2" -v mode="$4" -v rate="$6" '
+        /^[^ \t]/ { inblk = ($1 == out) }
+        inblk && /^   [^ ]/ {
+            line = "   " $1 " "
+            for (i = 2; i <= NF; i++) {
+                t = $i; plus = (t ~ /\+/); gsub(/[*+]/, "", t)
+                if (t !~ /^[0-9]/) { if ($i == "+") line = line "+"; continue }
+                star = ($1 == mode && t == rate)
+                if (star) found = 1
+                line = line " " t (star ? "*" : "") (plus ? "+" : "")
+            }
+            print line; next
+        }
+        { print }
+        END { exit found ? 0 : 1 }' "$state" > "$state.new" || {
+            rm -f "$state.new"; echo "xrandr: Configure crtc 0 failed" >&2; exit 1; }
+    mv "$state.new" "$state"
+    exit 0
+fi
+echo "stub xrandr: unsupported: $*" >&2
+exit 2

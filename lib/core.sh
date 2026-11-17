@@ -269,9 +269,9 @@ pmm_run() {
 
 # ---------------------------------------------------------------- modules
 
-# Application order (design §8): gamma after display because a mode change
-# resets it. Modules not listed here run afterwards in name order.
-PMM_MODULE_ORDER=(power_profile display gamma bluetooth kbd_backlight services audio)
+# Application order (design §8). Modules not listed here run afterwards
+# in name order.
+PMM_MODULE_ORDER=(power_profile display backlight bluetooth kbd_backlight services audio)
 PMM_MODULES=()
 
 # Sources lib/modules/*.sh and fills PMM_MODULES in application order.
@@ -310,12 +310,26 @@ pmm_key_module() {
     return 1
 }
 
-# pmm_keys_ordered KEY... -> prints the known keys in application order
-# (module order, then name); warns about unknown ones.
+# pmm_key_is_option KEY -> 0 if a module declares KEY in PMM_OPTS_<module>:
+# a config-only option it reads itself, never applied, saved or restored.
+pmm_key_is_option() {
+    local key="$1" mod opts o
+    for mod in "${PMM_MODULES[@]}"; do
+        opts="PMM_OPTS_${mod}[@]"
+        for o in "${!opts}"; do
+            [[ "$key" == "$o" ]] && return 0
+        done
+    done
+    return 1
+}
+
+# pmm_keys_ordered KEY... -> prints the settings to apply, in application
+# order (module order, then name); skips options, warns about unknown keys.
 pmm_keys_ordered() {
     local key mod
     local -A by_mod=()
     for key in "$@"; do
+        pmm_key_is_option "$key" && continue
         if mod="$(pmm_key_module "$key")"; then
             by_mod["$mod"]+="$key"$'\n'
         else
@@ -374,7 +388,7 @@ pmm_apply_key() {
         pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
         return 1
     fi
-    if ! cur="$("mod_${mod}_get" "$key")"; then
+    if ! cur="$("mod_${mod}_get" "$key" "$want")"; then
         [[ "$dry" == 1 ]] && printf '%s: cannot read current value\n' "$key" && return 1
         pmm_log ERROR "$mod" "$key: cannot read current value"
         return 1
@@ -401,7 +415,7 @@ pmm_apply_key() {
         pmm_log ERROR "$mod" "$key: setting $cur → $want failed"
         return 1
     fi
-    after="$("mod_${mod}_get" "$key")"
+    after="$("mod_${mod}_get" "$key" "$want")"
     if [[ "$after" != "$want" ]]; then
         pmm_log ERROR "$mod" "$key: $cur → $want not verified (now '$after')"
         return 1
@@ -428,7 +442,7 @@ pmm_restore_key() {
         pmm_log ERROR "$mod" "$key: cannot restore, ${msg:-not available}"
         return 1
     fi
-    cur="$("mod_${mod}_get" "$key")" || cur="?"
+    cur="$("mod_${mod}_get" "$key" "$saved")" || cur="?"
     if [[ "$dry" == 1 ]]; then
         if [[ "$cur" == "$saved" ]]; then
             printf '%s: %s (already the saved value)\n' "$key" "$cur"
@@ -442,7 +456,7 @@ pmm_restore_key() {
             pmm_log ERROR "$mod" "$key: restoring $cur → $saved failed"
             return 1
         fi
-        after="$("mod_${mod}_get" "$key")"
+        after="$("mod_${mod}_get" "$key" "$saved")"
         if [[ "$after" != "$saved" ]]; then
             pmm_log ERROR "$mod" "$key: restore $cur → $saved not verified (now '$after')"
             return 1

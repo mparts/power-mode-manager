@@ -24,6 +24,7 @@ pmm_test_setup() {
     export PATH="${PMM_REPO}/tests/stubs:${PATH}"
     export PMM_STUB_STATE="${BATS_TEST_TMPDIR}/stub"
     mkdir -p "$PMM_STUB_STATE"
+    export PMM_STUB_XRANDR_FIXTURE="${PMM_REPO}/tests/fixtures/xrandr/asus-a14.txt"
 }
 
 # Copy the shipped profiles into the test config dir (what the installer does).
@@ -56,4 +57,12 @@ load_core() {
     # shellcheck source=SCRIPTDIR/../lib/core.sh
     source "$PMM_REPO/lib/core.sh"
     pmm_init_paths
+}
+
+# write_profile NAME LINE... -> replaces the test config's NAME.conf.
+write_profile() {
+    local name="$1"
+    shift
+    mkdir -p "$XDG_CONFIG_HOME/power-mode-manager"
+    printf '%s\n' "$@" > "$XDG_CONFIG_HOME/power-mode-manager/$name.conf"
 }
