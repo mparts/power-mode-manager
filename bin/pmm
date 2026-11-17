@@ -8,11 +8,17 @@ source "$PMM_ROOT/lib/core.sh"
 
 usage() {
     cat <<'EOF'
-Usage: pmm COMMAND
+Usage: pmm COMMAND [OPTIONS]
 
 Commands:
-  status       Show AC state, battery and the profile that applies now
-  help         Show this help
+  status                    Show AC state, battery, the profile that applies
+                            now and each setting's current/wanted/saved value
+  apply [--dry-run] [--profile ac|battery]
+                            Apply the profile for the current AC state (or the
+                            named one); --dry-run only prints the plan
+  restore [--dry-run] [SETTING...]
+                            Put back the values saved before pmm changed them
+  help                      Show this help
   --version    Show the version
 
 Exit codes: 0 ok, 1 a setting failed, 2 usage or config error.
@@ -45,6 +51,130 @@ cmd_status() {
     else
         printf 'Profile:  %s\n' "$PMM_AC_STATE"
     fi
+
+    status_settings
+}
+
+# Per-setting table: current, wanted (by the profile that applies now),
+# saved original, and `drifted` if changed by hand since pmm applied it.
+status_settings() {
+    local key mod cur want saved applied flag
+    local -a keys=()
+    PMM_PROFILE=()
+    if [[ "$PMM_AC_STATE" != none ]]; then
+        if [[ -f "$PMM_CONFIG_DIR/$PMM_AC_STATE.conf" ]]; then
+            pmm_profile_load "$PMM_AC_STATE" || PMM_PROFILE=()
+        else
+            printf '          (no %s.conf in %s)\n' "$PMM_AC_STATE" "$PMM_CONFIG_DIR"
+        fi
+    fi
+    mapfile -t keys < <(
+        { printf '%s\n' "${!PMM_PROFILE[@]}"; pmm_state_keys "$PMM_SAVED_FILE"; } |
+            sort -u | grep -v '^$' )
+    mapfile -t keys < <(pmm_keys_ordered "${keys[@]}")
+    (( ${#keys[@]} )) || return 0
+
+    printf '\nSettings:\n'
+    printf '  %-16s %-14s %-14s %s\n' SETTING CURRENT WANTED SAVED
+    for key in "${keys[@]}"; do
+        mod="$(pmm_key_module "$key")"
+        if "mod_${mod}_available" >/dev/null; then
+            cur="$("mod_${mod}_get" "$key" 2>/dev/null)" || cur="?"
+        else
+            cur="unavailable"
+        fi
+        want="${PMM_PROFILE[$key]:--}"
+        saved="$(pmm_state_get "$PMM_SAVED_FILE" "$key")" || saved="-"
+        flag=""
+        if applied="$(pmm_state_get "$PMM_APPLIED_FILE" "$key")" && [[ "$cur" != "$applied" ]]; then
+            flag="  drifted"
+        fi
+        printf '  %-16s %-14s %-14s %s%s\n' "$key" "$cur" "$want" "$saved" "$flag"
+    done
+}
+
+cmd_apply() {
+    local dry=0 profile="" key rc=0 failed=0
+    local -a keys=()
+    while (( $# )); do
+        case "$1" in
+            --dry-run) dry=1 ;;
+            --profile)
+                profile="${2:-}"
+                shift ;;
+            *) pmm_err "apply: unknown option '$1'"; return 2 ;;
+        esac
+        shift
+    done
+    case "$profile" in
+        ""|ac|battery) ;;
+        *) pmm_err "apply: --profile must be ac or battery"; return 2 ;;
+    esac
+
+    if [[ -z "$profile" ]]; then
+        pmm_detect_ac
+        if [[ "$PMM_AC_STATE" == none ]]; then
+            printf 'No AC state (no readable Mains power supply): nothing changed.\n'
+            (( dry )) || pmm_log INFO core "no AC state: nothing changed"
+            return 0
+        fi
+        profile="$PMM_AC_STATE"
+    fi
+    pmm_profile_load "$profile" || return 2
+    mapfile -t keys < <(pmm_keys_ordered "${!PMM_PROFILE[@]}")
+
+    if (( dry )); then
+        printf 'Plan for profile %s (dry run, nothing changes):\n' "$profile"
+        for key in "${keys[@]}"; do
+            ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 1 ) || rc=1
+        done
+        return "$rc"
+    fi
+
+    pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+    pmm_log_rotate
+    pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
+    for key in "${keys[@]}"; do
+        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 0 ) || { rc=1; failed=$((failed + 1)); }
+    done
+    pmm_log INFO core "profile $profile done ($failed failed)"
+    pmm_unlock
+    return "$rc"
+}
+
+cmd_restore() {
+    local dry=0 key rc=0
+    local -a keys=()
+    while (( $# )); do
+        case "$1" in
+            --dry-run) dry=1 ;;
+            -*) pmm_err "restore: unknown option '$1'"; return 2 ;;
+            *) keys+=("$1") ;;
+        esac
+        shift
+    done
+    (( ${#keys[@]} )) || mapfile -t keys < <(pmm_state_keys "$PMM_SAVED_FILE")
+    if (( ${#keys[@]} == 0 )); then
+        printf 'Nothing saved: nothing to restore.\n'
+        return 0
+    fi
+
+    if (( dry )); then
+        printf 'Restore plan (dry run, nothing changes):\n'
+        for key in "${keys[@]}"; do
+            ( pmm_restore_key "$key" 1 ) || rc=1
+        done
+        return "$rc"
+    fi
+
+    pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+    pmm_log_rotate
+    pmm_log INFO core "restoring ${#keys[@]} settings"
+    for key in "${keys[@]}"; do
+        ( pmm_restore_key "$key" 0 ) || rc=1
+    done
+    pmm_unlock
+    return "$rc"
 }
 
 main() {
@@ -57,9 +187,13 @@ main() {
 
     pmm_init_paths
     pmm_config_load || return 2
+    pmm_modules_load
+    shift
 
     case "$cmd" in
-        status) cmd_status ;;
+        status)  cmd_status "$@" ;;
+        apply)   cmd_apply "$@" ;;
+        restore) cmd_restore "$@" ;;
         *)
             pmm_err "unknown command '$cmd'"
             usage >&2

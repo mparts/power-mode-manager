@@ -20,9 +20,26 @@ pmm_test_setup() {
     export PMM_SYSFS="${BATS_TEST_TMPDIR}/sys"
     mkdir -p "$PMM_SYSFS/class/power_supply"
 
-    # Stub commands shadow real ones.
+    # Stub commands shadow real ones; they keep their state here.
     export PATH="${PMM_REPO}/tests/stubs:${PATH}"
+    export PMM_STUB_STATE="${BATS_TEST_TMPDIR}/stub"
+    mkdir -p "$PMM_STUB_STATE"
 }
+
+# Copy the shipped profiles into the test config dir (what the installer does).
+install_profiles() {
+    local dir="$XDG_CONFIG_HOME/power-mode-manager"
+    mkdir -p "$dir"
+    cp "$PMM_REPO"/profiles/*.conf "$dir/"
+}
+
+# stub_set NAME VALUE / stub_get NAME: a stub's current value.
+stub_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/$1"; }
+stub_get() { cat "$PMM_STUB_STATE/$1"; }
+
+# Paths of pmm's state files inside the test home.
+saved_file()   { printf '%s\n' "$XDG_STATE_HOME/power-mode-manager/saved.conf"; }
+applied_file() { printf '%s\n' "$XDG_STATE_HOME/power-mode-manager/last-applied.conf"; }
 
 # fake_supply NAME KEY=VALUE...  e.g. fake_supply ACAD type=Mains online=1
 fake_supply() {

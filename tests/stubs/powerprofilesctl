@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Test stub for powerprofilesctl. State: $PMM_STUB_STATE/power_profile.
+# PMM_STUB_PPD_IGNORE_SET=1 makes `set` succeed without changing anything.
+state="${PMM_STUB_STATE:?}/power_profile"
+[[ -f "$state" ]] || echo balanced > "$state"
+cur="$(cat "$state")"
+profiles=(performance balanced power-saver)
+case "${1:-}" in
+    get) echo "$cur" ;;
+    list)
+        for p in "${profiles[@]}"; do
+            [[ "$p" == "$cur" ]] && m='*' || m=' '
+            printf '%s %s:\n    CpuDriver:\tstub\n\n' "$m" "$p"
+        done ;;
+    set)
+        for p in "${profiles[@]}"; do
+            if [[ "$p" == "${2:-}" ]]; then
+                [[ "${PMM_STUB_PPD_IGNORE_SET:-0}" == 1 ]] || echo "$p" > "$state"
+                exit 0
+            fi
+        done
+        echo "Invalid profile name '${2:-}'" >&2; exit 1 ;;
+    *) echo "stub: unsupported: $*" >&2; exit 2 ;;
+esac

@@ -1,0 +1,144 @@
+#!/usr/bin/env bats
+# apply / restore / status through the core runner, using power_profile.
+
+load test_helper
+
+setup() {
+    pmm_test_setup
+    install_profiles
+    stub_set power_profile balanced
+}
+
+pmm() { "$PMM_REPO/bin/pmm" "$@"; }
+
+# ---- dry run
+
+@test "apply --dry-run: plans both profiles and changes nothing" {
+    run pmm apply --dry-run --profile battery
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"power_profile: balanced → power-saver"* ]]
+
+    run pmm apply --dry-run --profile ac
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"power_profile: balanced → performance"* ]]
+
+    [ "$(stub_get power_profile)" = balanced ]
+    [ ! -e "$(saved_file)" ]
+    [ ! -e "$XDG_STATE_HOME/power-mode-manager/pmm.log" ]
+}
+
+@test "apply: profile follows AC state" {
+    fake_supply ACAD type=Mains online=0
+    run pmm apply
+    [ "$status" -eq 0 ]
+    [ "$(stub_get power_profile)" = power-saver ]
+}
+
+@test "apply: no Mains supply changes nothing" {
+    run pmm apply
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"nothing changed"* ]]
+    [ "$(stub_get power_profile)" = balanced ]
+}
+
+# ---- apply flow (design §8)
+
+@test "apply: sets, verifies, saves original and records last-applied" {
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    [ "$(stub_get power_profile)" = power-saver ]
+    grep -qx 'power_profile = balanced' "$(saved_file)"
+    grep -qx 'power_profile = power-saver' "$(applied_file)"
+    grep -q 'power_profile: balanced → power-saver (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+}
+
+@test "apply: an already-correct value is not set again" {
+    stub_set power_profile power-saver
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    [ ! -e "$(saved_file)" ]
+    grep -q 'power_profile: power-saver (unchanged)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+}
+
+@test "apply: a set that doesn't take effect fails verification (exit 1)" {
+    export PMM_STUB_PPD_IGNORE_SET=1
+    run pmm apply --profile battery
+    [ "$status" -eq 1 ]
+    grep -q 'not verified' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    run grep -q power_profile "$(applied_file)" 2>/dev/null
+    [ "$status" -ne 0 ]
+}
+
+@test "apply: an invalid value is an error and changes nothing" {
+    echo 'power_profile = turbo' > "$XDG_CONFIG_HOME/power-mode-manager/battery.conf"
+    run pmm apply --profile battery
+    [ "$status" -eq 1 ]
+    [ "$(stub_get power_profile)" = balanced ]
+    grep -q "invalid value 'turbo'" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+}
+
+@test "apply: the first saved original is kept across applies" {
+    pmm apply --profile battery
+    pmm apply --profile ac
+    [ "$(stub_get power_profile)" = performance ]
+    grep -qx 'power_profile = balanced' "$(saved_file)"
+}
+
+@test "apply: missing profile file is a config error (exit 2)" {
+    rm "$XDG_CONFIG_HOME/power-mode-manager/ac.conf"
+    run pmm apply --profile ac
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"not found"* ]]
+}
+
+@test "apply: unknown key warns and the rest still applies" {
+    printf 'power_profile = power-saver\nbluetoth = off\n' > "$XDG_CONFIG_HOME/power-mode-manager/battery.conf"
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"unknown setting 'bluetoth'"* ]]
+    [ "$(stub_get power_profile)" = power-saver ]
+}
+
+# ---- restore
+
+@test "restore: round-trips to the original and forgets it" {
+    pmm apply --profile battery
+
+    run pmm restore --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"power_profile: power-saver → balanced"* ]]
+    [ "$(stub_get power_profile)" = power-saver ]
+
+    run pmm restore
+    [ "$status" -eq 0 ]
+    [ "$(stub_get power_profile)" = balanced ]
+    run grep -q power_profile "$(saved_file)"
+    [ "$status" -ne 0 ]
+    run grep -q power_profile "$(applied_file)"
+    [ "$status" -ne 0 ]
+}
+
+@test "restore: a failed restore keeps the saved value for a retry" {
+    pmm apply --profile battery
+    export PMM_STUB_PPD_IGNORE_SET=1
+    run pmm restore
+    [ "$status" -eq 1 ]
+    grep -qx 'power_profile = balanced' "$(saved_file)"
+}
+
+@test "restore: nothing saved is fine" {
+    run pmm restore
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Nothing saved"* ]]
+}
+
+# ---- status
+
+@test "status: shows current, wanted, saved and drift" {
+    fake_supply ACAD type=Mains online=0
+    pmm apply
+    stub_set power_profile performance   # changed by hand
+    run pmm status
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ power_profile\ +performance\ +power-saver\ +balanced\ +drifted ]]
+}

@@ -246,3 +246,212 @@ pmm_save_original() {
     pmm_state_get "$PMM_SAVED_FILE" "$key" >/dev/null && return 0
     pmm_state_set "$PMM_SAVED_FILE" "$key" "$val"
 }
+
+# ---------------------------------------------------------------- commands
+
+# pmm_have CMD -> 0 if CMD is on PATH.
+pmm_have() { command -v "$1" >/dev/null 2>&1; }
+
+# pmm_run MODULE CMD ARGS... -> runs CMD; on failure logs it with its stderr.
+# stdout passes through so callers can capture it.
+pmm_run() {
+    local module="$1" err rc
+    shift
+    err="$(mktemp)" || return 1
+    "$@" 2>"$err"
+    rc=$?
+    if (( rc != 0 )); then
+        pmm_log ERROR "$module" "'$*' failed ($rc): $(tr '\n' ' ' < "$err")"
+    fi
+    rm -f "$err"
+    return "$rc"
+}
+
+# ---------------------------------------------------------------- modules
+
+# Application order (design §8): gamma after display because a mode change
+# resets it. Modules not listed here run afterwards in name order.
+PMM_MODULE_ORDER=(power_profile display gamma bluetooth kbd_backlight services audio)
+PMM_MODULES=()
+
+# Sources lib/modules/*.sh and fills PMM_MODULES in application order.
+# Each module declares PMM_KEYS_<name>=(key or glob pattern...).
+pmm_modules_load() {
+    local dir="${PMM_MODULES_DIR:-$PMM_ROOT/lib/modules}" f name
+    local -A found=()
+    PMM_MODULES=()
+    for f in "$dir"/*.sh; do
+        [[ -f "$f" ]] || continue
+        # shellcheck source=/dev/null
+        source "$f"
+        found["$(basename "$f" .sh)"]=1
+    done
+    for name in "${PMM_MODULE_ORDER[@]}"; do
+        [[ -n "${found[$name]+set}" ]] && PMM_MODULES+=("$name") && unset 'found[$name]'
+    done
+    while IFS= read -r name; do
+        [[ -n "$name" ]] && PMM_MODULES+=("$name")
+    done < <(printf '%s\n' "${!found[@]}" | sort)
+}
+
+# pmm_key_module KEY -> prints the module that owns KEY; 1 if none.
+pmm_key_module() {
+    local key="$1" mod pat keys
+    for mod in "${PMM_MODULES[@]}"; do
+        keys="PMM_KEYS_${mod}[@]"
+        for pat in "${!keys}"; do
+            # shellcheck disable=SC2053  # pattern match is intended
+            if [[ "$key" == $pat ]]; then
+                printf '%s\n' "$mod"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+# pmm_keys_ordered KEY... -> prints the known keys in application order
+# (module order, then name); warns about unknown ones.
+pmm_keys_ordered() {
+    local key mod
+    local -A by_mod=()
+    for key in "$@"; do
+        if mod="$(pmm_key_module "$key")"; then
+            by_mod["$mod"]+="$key"$'\n'
+        else
+            pmm_warn "unknown setting '$key' (ignored)"
+        fi
+    done
+    for mod in "${PMM_MODULES[@]}"; do
+        [[ -n "${by_mod[$mod]:-}" ]] && printf '%s' "${by_mod[$mod]}" | sort
+    done
+    return 0
+}
+
+# ---------------------------------------------------------------- profiles
+
+declare -gA PMM_PROFILE=()
+
+# pmm_profile_load NAME -> fills PMM_PROFILE from <config>/<NAME>.conf.
+# Returns 1 (config error: nothing should change) if missing or malformed.
+pmm_profile_load() {
+    local name="$1" file="$PMM_CONFIG_DIR/$1.conf"
+    PMM_PROFILE=()
+    PMM_PROFILE_FILE="$file"
+    if [[ ! -f "$file" ]]; then
+        pmm_err "$file: not found (copy profiles/$name.conf there; the installer will do this)"
+        return 1
+    fi
+    pmm_conf_parse "$file" PMM_PROFILE
+}
+
+# pmm_state_keys FILE -> prints the keys of a state file in file order.
+pmm_state_keys() {
+    local file="$1" line
+    [[ -f "$file" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == *=* ]] && pmm_trim "${line%%=*}" && printf '\n'
+    done < "$file"
+    return 0
+}
+
+# ---------------------------------------------------------------- apply / restore
+
+# pmm_apply_key KEY VALUE DRY_RUN -> runs design §8's flow for one key.
+# Run it in a subshell: a failing module can't affect the others.
+# Returns 0 on success, unchanged or unavailable; 1 on failure.
+pmm_apply_key() {
+    local key="$1" val="$2" dry="$3" mod msg want cur after
+    mod="$(pmm_key_module "$key")" || return 1
+
+    if ! msg="$("mod_${mod}_available")"; then
+        [[ "$dry" == 1 ]] && printf '%s: skipped (%s)\n' "$key" "$msg" && return 0
+        pmm_log WARN "$mod" "$key: skipped, ${msg:-not available}"
+        return 0
+    fi
+    if ! want="$("mod_${mod}_validate" "$key" "$val")"; then
+        [[ "$dry" == 1 ]] && printf '%s: invalid value %s (%s)\n' "$key" "'$val'" "$want" && return 1
+        pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
+        return 1
+    fi
+    if ! cur="$("mod_${mod}_get" "$key")"; then
+        [[ "$dry" == 1 ]] && printf '%s: cannot read current value\n' "$key" && return 1
+        pmm_log ERROR "$mod" "$key: cannot read current value"
+        return 1
+    fi
+    if [[ "$cur" == "$want" ]]; then
+        if [[ "$dry" == 1 ]]; then
+            printf '%s: %s (unchanged)\n' "$key" "$cur"
+        else
+            pmm_log INFO "$mod" "$key: $cur (unchanged)"
+            pmm_state_set "$PMM_APPLIED_FILE" "$key" "$want"
+        fi
+        return 0
+    fi
+    if [[ "$dry" == 1 ]]; then
+        printf '%s: %s → %s\n' "$key" "$cur" "$want"
+        return 0
+    fi
+
+    pmm_save_original "$key" "$cur" || {
+        pmm_log ERROR "$mod" "$key: cannot save original value, not changing it"
+        return 1
+    }
+    if ! "mod_${mod}_set" "$key" "$want"; then
+        pmm_log ERROR "$mod" "$key: setting $cur → $want failed"
+        return 1
+    fi
+    after="$("mod_${mod}_get" "$key")"
+    if [[ "$after" != "$want" ]]; then
+        pmm_log ERROR "$mod" "$key: $cur → $want not verified (now '$after')"
+        return 1
+    fi
+    pmm_state_set "$PMM_APPLIED_FILE" "$key" "$want"
+    pmm_log INFO "$mod" "$key: $cur → $want (verified)"
+    return 0
+}
+
+# pmm_restore_key KEY DRY_RUN -> puts back the saved original, then forgets it.
+# Failures keep the saved value so restore can be retried.
+pmm_restore_key() {
+    local key="$1" dry="$2" mod msg saved cur after
+    if ! saved="$(pmm_state_get "$PMM_SAVED_FILE" "$key")"; then
+        pmm_warn "$key: nothing saved"
+        return 0
+    fi
+    if ! mod="$(pmm_key_module "$key")"; then
+        pmm_err "$key: no module handles this setting"
+        return 1
+    fi
+    if ! msg="$("mod_${mod}_available")"; then
+        [[ "$dry" == 1 ]] && printf '%s: cannot restore (%s)\n' "$key" "$msg" && return 1
+        pmm_log ERROR "$mod" "$key: cannot restore, ${msg:-not available}"
+        return 1
+    fi
+    cur="$("mod_${mod}_get" "$key")" || cur="?"
+    if [[ "$dry" == 1 ]]; then
+        if [[ "$cur" == "$saved" ]]; then
+            printf '%s: %s (already the saved value)\n' "$key" "$cur"
+        else
+            printf '%s: %s → %s\n' "$key" "$cur" "$saved"
+        fi
+        return 0
+    fi
+    if [[ "$cur" != "$saved" ]]; then
+        if ! "mod_${mod}_set" "$key" "$saved"; then
+            pmm_log ERROR "$mod" "$key: restoring $cur → $saved failed"
+            return 1
+        fi
+        after="$("mod_${mod}_get" "$key")"
+        if [[ "$after" != "$saved" ]]; then
+            pmm_log ERROR "$mod" "$key: restore $cur → $saved not verified (now '$after')"
+            return 1
+        fi
+        pmm_log INFO "$mod" "$key: $cur → $saved (restored, verified)"
+    else
+        pmm_log INFO "$mod" "$key: $cur (already the saved value)"
+    fi
+    pmm_state_unset "$PMM_SAVED_FILE" "$key"
+    pmm_state_unset "$PMM_APPLIED_FILE" "$key"
+    return 0
+}
