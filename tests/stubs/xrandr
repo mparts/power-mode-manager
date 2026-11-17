@@ -3,6 +3,11 @@
 # $PMM_STUB_STATE/xrandr.txt; `--output O --mode M --rate R` moves the `*`
 # within O's mode M, and fails if M doesn't offer R.
 # PMM_STUB_XRANDR_IGNORE_SET=1 makes a set succeed without changing anything.
+# PMM_STUB_XRANDR_NO_DISPLAY=1 fails every call, as with no X display.
+if [[ "${PMM_STUB_XRANDR_NO_DISPLAY:-0}" == 1 ]]; then
+    echo "Can't open display" >&2
+    exit 1
+fi
 state="${PMM_STUB_STATE:?}/xrandr.txt"
 [[ -f "$state" ]] || cp "${PMM_STUB_XRANDR_FIXTURE:?}" "$state"
 

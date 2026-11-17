@@ -69,7 +69,9 @@ current_rate() {
     run pmm apply --profile ac
     [ "$status" -eq 1 ]
     [ "$(current_rate DP-2)" = 60.00 ]
-    grep -q "display 'HDMI-0' is not connected" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q "ERROR display       display: invalid value 'HDMI-0': not connected" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    run grep -q "refresh_rate: invalid value" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    [ "$status" -ne 0 ]
 }
 
 @test "display: restore round-trips the refresh rate" {

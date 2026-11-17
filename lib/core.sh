@@ -118,7 +118,7 @@ pmm_config_load() {
 pmm_log() {
     local level="$1" module="$2" line
     shift 2
-    printf -v line '%(%Y-%m-%d %H:%M:%S)T %-5s %-8s %s' -1 "$level" "$module" "$*"
+    printf -v line '%(%Y-%m-%d %H:%M:%S)T %-5s %-13s %s' -1 "$level" "$module" "$*"
     mkdir -p "$PMM_STATE_DIR" && printf '%s\n' "$line" >> "$PMM_LOG_FILE"
     if [[ -t 1 ]]; then
         printf '%s\n' "$line"
@@ -371,18 +371,66 @@ pmm_state_keys() {
 
 # ---------------------------------------------------------------- apply / restore
 
+# Outcome codes of pmm_apply_key / pmm_restore_key.
+PMM_RC_CHANGED=0 PMM_RC_FAILED=1 PMM_RC_UNCHANGED=3 PMM_RC_SKIPPED=4
+
+# pmm_count_rc RC ARRAY_NAME -> adds one to changed/unchanged/failed/skipped;
+# any code other than the PMM_RC_* ones (a signal, 127, ...) counts as failed.
+pmm_count_rc() {
+    local -n _pmm_cnt="$2"
+    local k
+    case "$1" in
+        "$PMM_RC_CHANGED")   k=changed ;;
+        "$PMM_RC_UNCHANGED") k=unchanged ;;
+        "$PMM_RC_SKIPPED")   k=skipped ;;
+        *)                   k=failed ;;
+    esac
+    _pmm_cnt["$k"]=$(( ${_pmm_cnt["$k"]:-0} + 1 ))
+}
+
+# pmm_summary LABEL CHANGED_WORD ARRAY_NAME -> one summary line on stdout,
+# e.g. `ac: 1 changed, 0 unchanged, 1 failed` (`, N skipped` only if N > 0).
+pmm_summary() {
+    local label="$1" word="$2"
+    local -n _pmm_sum="$3"
+    printf '%s: %d %s, %d unchanged, %d failed' "$label" \
+        "${_pmm_sum[changed]:-0}" "$word" "${_pmm_sum[unchanged]:-0}" "${_pmm_sum[failed]:-0}"
+    (( ${_pmm_sum[skipped]:-0} )) && printf ', %d skipped' "${_pmm_sum[skipped]}"
+    printf '\n'
+}
+
+# pmm_check_options MODULE DRY_RUN -> validates each option of MODULE that
+# the profile sets, with the module's validate; errors name the option.
+pmm_check_options() {
+    local mod="$1" dry="$2" opts o msg rc=0
+    opts="PMM_OPTS_${mod}[@]"
+    for o in "${!opts}"; do
+        [[ -n "${PMM_PROFILE[$o]+set}" ]] || continue
+        msg="$("mod_${mod}_validate" "$o" "${PMM_PROFILE[$o]}")" && continue
+        rc=1
+        if [[ "$dry" == 1 ]]; then
+            printf '%s: invalid value %s (%s)\n' "$o" "'${PMM_PROFILE[$o]}'" "$msg"
+        else
+            pmm_log ERROR "$mod" "$o: invalid value '${PMM_PROFILE[$o]}': $msg"
+        fi
+    done
+    return "$rc"
+}
+
 # pmm_apply_key KEY VALUE DRY_RUN -> runs design §8's flow for one key.
 # Run it in a subshell: a failing module can't affect the others.
-# Returns 0 on success, unchanged or unavailable; 1 on failure.
+# Returns a PMM_RC_* code: changed (or would change), unchanged, skipped
+# (module unavailable) or failed.
 pmm_apply_key() {
     local key="$1" val="$2" dry="$3" mod msg want cur after
     mod="$(pmm_key_module "$key")" || return 1
 
     if ! msg="$("mod_${mod}_available")"; then
-        [[ "$dry" == 1 ]] && printf '%s: skipped (%s)\n' "$key" "$msg" && return 0
+        [[ "$dry" == 1 ]] && printf '%s: skipped (%s)\n' "$key" "$msg" && return "$PMM_RC_SKIPPED"
         pmm_log WARN "$mod" "$key: skipped, ${msg:-not available}"
-        return 0
+        return "$PMM_RC_SKIPPED"
     fi
+    pmm_check_options "$mod" "$dry" || return 1
     if ! want="$("mod_${mod}_validate" "$key" "$val")"; then
         [[ "$dry" == 1 ]] && printf '%s: invalid value %s (%s)\n' "$key" "'$val'" "$want" && return 1
         pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
@@ -400,11 +448,11 @@ pmm_apply_key() {
             pmm_log INFO "$mod" "$key: $cur (unchanged)"
             pmm_state_set "$PMM_APPLIED_FILE" "$key" "$want"
         fi
-        return 0
+        return "$PMM_RC_UNCHANGED"
     fi
     if [[ "$dry" == 1 ]]; then
         printf '%s: %s → %s\n' "$key" "$cur" "$want"
-        return 0
+        return "$PMM_RC_CHANGED"
     fi
 
     pmm_save_original "$key" "$cur" || {
@@ -426,12 +474,14 @@ pmm_apply_key() {
 }
 
 # pmm_restore_key KEY DRY_RUN -> puts back the saved original, then forgets it.
-# Failures keep the saved value so restore can be retried.
+# Failures keep the saved value so restore can be retried. Returns a PMM_RC_*
+# code: changed (restored), unchanged (already the saved value), skipped
+# (nothing saved) or failed.
 pmm_restore_key() {
     local key="$1" dry="$2" mod msg saved cur after
     if ! saved="$(pmm_state_get "$PMM_SAVED_FILE" "$key")"; then
         pmm_warn "$key: nothing saved"
-        return 0
+        return "$PMM_RC_SKIPPED"
     fi
     if ! mod="$(pmm_key_module "$key")"; then
         pmm_err "$key: no module handles this setting"
@@ -446,11 +496,12 @@ pmm_restore_key() {
     if [[ "$dry" == 1 ]]; then
         if [[ "$cur" == "$saved" ]]; then
             printf '%s: %s (already the saved value)\n' "$key" "$cur"
-        else
-            printf '%s: %s → %s\n' "$key" "$cur" "$saved"
+            return "$PMM_RC_UNCHANGED"
         fi
-        return 0
+        printf '%s: %s → %s\n' "$key" "$cur" "$saved"
+        return "$PMM_RC_CHANGED"
     fi
+    local rc="$PMM_RC_CHANGED"
     if [[ "$cur" != "$saved" ]]; then
         if ! "mod_${mod}_set" "$key" "$saved"; then
             pmm_log ERROR "$mod" "$key: restoring $cur → $saved failed"
@@ -464,8 +515,9 @@ pmm_restore_key() {
         pmm_log INFO "$mod" "$key: $cur → $saved (restored, verified)"
     else
         pmm_log INFO "$mod" "$key: $cur (already the saved value)"
+        rc="$PMM_RC_UNCHANGED"
     fi
     pmm_state_unset "$PMM_SAVED_FILE" "$key"
     pmm_state_unset "$PMM_APPLIED_FILE" "$key"
-    return 0
+    return "$rc"
 }

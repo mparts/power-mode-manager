@@ -99,6 +99,24 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [ "$(stub_get power_profile)" = power-saver ]
 }
 
+@test "apply: prints a summary line, also when not on a terminal" {
+    write_profile battery 'power_profile = power-saver' 'refresh_rate = 120'
+    run pmm apply --profile battery
+    [ "$status" -eq 1 ]
+    [ "${lines[-1]}" = "battery: 1 changed, 0 unchanged, 1 failed" ]
+
+    run pmm apply --profile battery
+    [ "${lines[-1]}" = "battery: 0 changed, 1 unchanged, 1 failed" ]
+}
+
+@test "apply: skipped settings appear in the summary" {
+    export PMM_STUB_XRANDR_NO_DISPLAY=1
+    write_profile battery 'power_profile = power-saver' 'refresh_rate = max'
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    [ "${lines[-1]}" = "battery: 1 changed, 0 unchanged, 0 failed, 1 skipped" ]
+}
+
 # ---- restore
 
 @test "restore: round-trips to the original and forgets it" {
@@ -116,6 +134,14 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [ "$status" -ne 0 ]
     run grep -q power_profile "$(applied_file)"
     [ "$status" -ne 0 ]
+}
+
+@test "restore: prints a summary and logs a closing line" {
+    pmm apply --profile battery
+    run pmm restore
+    [ "$status" -eq 0 ]
+    [ "${lines[-1]}" = "restore: 1 restored, 0 unchanged, 0 failed" ]
+    grep -q 'core          restore done (0 failed)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
 }
 
 @test "restore: a failed restore keeps the saved value for a retry" {

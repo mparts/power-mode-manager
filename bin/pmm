@@ -94,8 +94,9 @@ status_settings() {
 }
 
 cmd_apply() {
-    local dry=0 profile="" key rc=0 failed=0
+    local dry=0 profile="" key
     local -a keys=()
+    local -A count=()
     while (( $# )); do
         case "$1" in
             --dry-run) dry=1 ;;
@@ -126,25 +127,30 @@ cmd_apply() {
     if (( dry )); then
         printf 'Plan for profile %s (dry run, nothing changes):\n' "$profile"
         for key in "${keys[@]}"; do
-            ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 1 ) || rc=1
+            ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 1 )
+            pmm_count_rc "$?" count
         done
-        return "$rc"
+        (( ${count[failed]:-0} == 0 ))
+        return
     fi
 
     pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
     pmm_log_rotate
     pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
     for key in "${keys[@]}"; do
-        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 0 ) || { rc=1; failed=$((failed + 1)); }
+        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 0 )
+        pmm_count_rc "$?" count
     done
-    pmm_log INFO core "profile $profile done ($failed failed)"
+    pmm_log INFO core "profile $profile done (${count[failed]:-0} failed)"
     pmm_unlock
-    return "$rc"
+    pmm_summary "$profile" changed count
+    (( ${count[failed]:-0} == 0 ))
 }
 
 cmd_restore() {
-    local dry=0 key rc=0
+    local dry=0 key
     local -a keys=()
+    local -A count=()
     while (( $# )); do
         case "$1" in
             --dry-run) dry=1 ;;
@@ -162,19 +168,24 @@ cmd_restore() {
     if (( dry )); then
         printf 'Restore plan (dry run, nothing changes):\n'
         for key in "${keys[@]}"; do
-            ( pmm_restore_key "$key" 1 ) || rc=1
+            ( pmm_restore_key "$key" 1 )
+            pmm_count_rc "$?" count
         done
-        return "$rc"
+        (( ${count[failed]:-0} == 0 ))
+        return
     fi
 
     pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
     pmm_log_rotate
     pmm_log INFO core "restoring ${#keys[@]} settings"
     for key in "${keys[@]}"; do
-        ( pmm_restore_key "$key" 0 ) || rc=1
+        ( pmm_restore_key "$key" 0 )
+        pmm_count_rc "$?" count
     done
+    pmm_log INFO core "restore done (${count[failed]:-0} failed)"
     pmm_unlock
-    return "$rc"
+    pmm_summary restore restored count
+    (( ${count[failed]:-0} == 0 ))
 }
 
 main() {

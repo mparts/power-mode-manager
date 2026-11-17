@@ -62,7 +62,7 @@ _display_resolve() {
             while IFS=$'\t' read -r name conn rest; do
                 [[ "$name" == "$sel" && "$conn" == 1 ]] && { printf '%s\n' "$name"; return 0; }
             done <<< "$records"
-            echo "display '$sel' is not connected" ;;
+            echo "not connected" ;;
     esac
     return 1
 }
@@ -83,8 +83,15 @@ _display_record() {
 }
 
 # Output the profile points at (option `display`, default internal).
+# A failure message names the display, since it's read under another key.
 _display_target() {
-    _display_resolve "${PMM_PROFILE[display]:-internal}" "$1"
+    local sel="${PMM_PROFILE[display]:-internal}" out
+    out="$(_display_resolve "$sel" "$1")" && { printf '%s\n' "$out"; return 0; }
+    case "$sel" in
+        internal|primary) printf '%s\n' "$out" ;;
+        *) printf "display '%s' %s\n" "$sel" "$out" ;;
+    esac
+    return 1
 }
 
 mod_display_available() {
@@ -92,9 +99,15 @@ mod_display_available() {
     xrandr --query >/dev/null 2>&1 || { echo "xrandr cannot reach the X display"; return 1; }
 }
 
+# validate display SELECTOR -> prints the output it resolves to.
+# validate refresh_rate VALUE -> prints RATE@OUTPUT.
 mod_display_validate() {
-    local val="$2" records out rate
+    local key="$1" val="$2" records out rate
     records="$(_display_records)" || { echo "xrandr query failed"; return 1; }
+    if [[ "$key" == display ]]; then
+        _display_resolve "$val" "$records"
+        return
+    fi
     out="$(_display_target "$records")" || { printf '%s\n' "$out"; return 1; }
     _display_record "$out" "$records" || return 1
     case "$val" in
