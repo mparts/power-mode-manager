@@ -137,6 +137,49 @@ MOD
     [ ! -e "$PMM_STUB_STATE/fake_beta" ]
 }
 
+@test "apply: a module whose set fails doesn't stop the other modules" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    cp "$PMM_REPO"/lib/modules/power_profile.sh "$mods/"
+    # broken: alpha's set fails, beta's set exits the shell it runs in.
+    cat > "$mods/broken.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_broken=(alpha beta)
+mod_broken_available() { :; }
+mod_broken_validate() { printf '%s\n' "$2"; }
+mod_broken_get() { echo 0; }
+mod_broken_set() { [[ "$1" == beta ]] && exit 7; return 1; }
+MOD
+    # fine: runs after broken (unlisted modules go in name order).
+    cat > "$mods/fine.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_fine=(gamma)
+mod_fine_available() { :; }
+mod_fine_validate() { printf '%s\n' "$2"; }
+mod_fine_get() { cat "$PMM_STUB_STATE/fine_gamma" 2>/dev/null || echo 0; }
+mod_fine_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/fine_gamma"; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    write_profile ac 'power_profile = performance' 'alpha = 1' 'beta = 2' 'gamma = 3'
+
+    run pmm apply --profile ac
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"2 changed, 0 unchanged, 2 failed"* ]]
+    local log="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -qE "ERROR +broken +alpha: setting 0 → 1 failed" "$log"
+    # gamma is applied after the failures, not before.
+    local fail_at gamma_at
+    fail_at="$(grep -nE 'broken +alpha:' "$log" | cut -d: -f1)"
+    gamma_at="$(grep -nE 'fine +gamma: 0 → 3' "$log" | cut -d: -f1)"
+    (( gamma_at > fail_at ))
+    [ "$(stub_get power_profile)" = performance ]
+    [ "$(cat "$PMM_STUB_STATE/fine_gamma")" = 3 ]
+    grep -qx 'gamma = 3' "$(applied_file)"
+    grep -qx 'power_profile = performance' "$(applied_file)"
+    run grep -qE '^(alpha|beta) ' "$(applied_file)"
+    [ "$status" -ne 0 ]
+}
+
 @test "apply: prints a summary line, also when not on a terminal" {
     write_profile battery 'power_profile = power-saver' 'refresh_rate = 120'
     run pmm apply --profile battery
