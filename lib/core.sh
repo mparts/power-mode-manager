@@ -240,11 +240,44 @@ pmm_state_set() {
     printf '%s = %s\n' "$key" "$val" >> "$file"
 }
 
-# pmm_save_original KEY VALUE -> first write wins, until restore unsets it.
+# pmm_saved_slot KEY VALUE -> the saved.conf key for VALUE: KEY@DEVICE when
+# the value names a device (VALUE@DEVICE, e.g. display and audio), else KEY.
+# So each device keeps its own original. Characters a key can't hold become _
+# (the value keeps the real name).
+pmm_saved_slot() {
+    local dev
+    if [[ "$2" == *@* ]]; then
+        dev="${2#*@}"
+        printf '%s@%s\n' "$1" "${dev//[^A-Za-z0-9_.@-]/_}"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+# pmm_slot_key SLOT -> the setting a saved.conf key belongs to.
+pmm_slot_key() { printf '%s\n' "${1%%@*}"; }
+
+# pmm_saved_slots KEY -> the saved.conf keys holding originals of KEY (KEY and
+# KEY@DEVICE), in file order. KEY may itself be one slot.
+pmm_saved_slots() {
+    local k
+    while IFS= read -r k; do
+        [[ "$k" == "$1" || "$k" == "$1"@* ]] && printf '%s\n' "$k"
+    done < <(pmm_state_keys "$PMM_SAVED_FILE")
+    return 0
+}
+
+# pmm_save_original KEY VALUE -> first write wins per device, until restore
+# unsets it. An original saved under the plain key with the same device
+# (older pmm) counts as that device's.
 pmm_save_original() {
-    local key="$1" val="$2"
-    pmm_state_get "$PMM_SAVED_FILE" "$key" >/dev/null && return 0
-    pmm_state_set "$PMM_SAVED_FILE" "$key" "$val"
+    local slot k
+    slot="$(pmm_saved_slot "$1" "$2")"
+    while IFS= read -r k; do
+        [[ "$(pmm_saved_slot "$1" "$(pmm_state_get "$PMM_SAVED_FILE" "$k")")" == "$slot" ]] &&
+            return 0
+    done < <(pmm_saved_slots "$1")
+    pmm_state_set "$PMM_SAVED_FILE" "$slot" "$2"
 }
 
 # ---------------------------------------------------------------- commands
@@ -505,13 +538,15 @@ pmm_apply_key() {
     return 0
 }
 
-# pmm_restore_key KEY DRY_RUN -> puts back the saved original, then forgets it.
+# pmm_restore_key SLOT DRY_RUN -> puts back the saved original of one
+# saved.conf key (KEY or KEY@DEVICE, see pmm_saved_slot), then forgets it.
 # Failures keep the saved value so restore can be retried. Returns a PMM_RC_*
 # code: changed (restored), unchanged (already the saved value), skipped
 # (nothing saved) or failed.
 pmm_restore_key() {
-    local key="$1" dry="$2" mod msg saved cur after
-    if ! saved="$(pmm_state_get "$PMM_SAVED_FILE" "$key")"; then
+    local slot="$1" dry="$2" key mod msg saved cur after applied
+    key="$(pmm_slot_key "$slot")"
+    if ! saved="$(pmm_state_get "$PMM_SAVED_FILE" "$slot")"; then
         pmm_warn "$key: nothing saved"
         return "$PMM_RC_SKIPPED"
     fi
@@ -520,8 +555,8 @@ pmm_restore_key() {
         return 1
     fi
     if ! msg="$("mod_${mod}_available")"; then
-        [[ "$dry" == 1 ]] && printf '%s: cannot restore (%s)\n' "$key" "$msg" && return 1
-        pmm_log ERROR "$mod" "$key: cannot restore, ${msg:-not available}"
+        [[ "$dry" == 1 ]] && printf '%s: cannot restore (%s)\n' "$slot" "$msg" && return 1
+        pmm_log ERROR "$mod" "$slot: cannot restore, ${msg:-not available}"
         return 1
     fi
     cur="$("mod_${mod}_get" "$key" "$saved")" || cur="?"
@@ -549,7 +584,12 @@ pmm_restore_key() {
         pmm_log INFO "$mod" "$key: $cur (already the saved value)"
         rc="$PMM_RC_UNCHANGED"
     fi
-    pmm_state_unset "$PMM_SAVED_FILE" "$key"
-    pmm_state_unset "$PMM_APPLIED_FILE" "$key"
+    pmm_state_unset "$PMM_SAVED_FILE" "$slot"
+    # The applied value is one per key: forget it with the key's last original,
+    # or when it names the device just restored.
+    applied="$(pmm_state_get "$PMM_APPLIED_FILE" "$key")" || applied=""
+    if [[ -z "$(pmm_saved_slots "$key")" || "$(pmm_saved_slot "$key" "$applied")" == "$slot" ]]; then
+        pmm_state_unset "$PMM_APPLIED_FILE" "$key"
+    fi
     return "$rc"
 }

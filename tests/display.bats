@@ -78,7 +78,7 @@ current_rate() {
     run pmm apply --profile ac
     [ "$status" -eq 0 ]
     [ "$(current_rate DP-2)" = 165.00 ]
-    grep -qx 'refresh_rate = 60.00@DP-2' "$(saved_file)"
+    grep -qx 'refresh_rate@DP-2 = 60.00@DP-2' "$(saved_file)"
 
     run pmm restore refresh_rate
     [ "$status" -eq 0 ]

@@ -58,7 +58,7 @@ cmd_status() {
 # Per-setting table: current, wanted (by the profile that applies now),
 # saved original, and `drifted` if changed by hand since pmm applied it.
 status_settings() {
-    local key mod cur want saved applied flag
+    local key mod cur want saved applied flag slot
     local -a keys=()
     PMM_PROFILE=()
     if [[ "$PMM_AC_STATE" != none ]]; then
@@ -69,7 +69,8 @@ status_settings() {
         fi
     fi
     mapfile -t keys < <(
-        { printf '%s\n' "${!PMM_PROFILE[@]}"; pmm_state_keys "$PMM_SAVED_FILE"; } |
+        { printf '%s\n' "${!PMM_PROFILE[@]}"; pmm_state_keys "$PMM_SAVED_FILE" |
+            while IFS= read -r slot; do pmm_slot_key "$slot"; done; } |
             sort -u | grep -v '^$' )
     mapfile -t keys < <(pmm_keys_ordered "${keys[@]}")
     (( ${#keys[@]} )) || return 0
@@ -87,7 +88,12 @@ status_settings() {
             cur="unavailable"
         fi
         want="${PMM_PROFILE[$key]:--}"
-        saved="$(pmm_state_get "$PMM_SAVED_FILE" "$key")" || saved="-"
+        # One original per device: list them all.
+        saved=""
+        while IFS= read -r slot; do
+            saved+="${saved:+ }$(pmm_state_get "$PMM_SAVED_FILE" "$slot")"
+        done < <(pmm_saved_slots "$key")
+        [[ -n "$saved" ]] || saved="-"
         flag=""
         if [[ -n "$applied" && "$cur" != "$applied" ]]; then
             flag="  drifted"
@@ -154,7 +160,7 @@ cmd_apply() {
 
 cmd_restore() {
     local dry=0 key
-    local -a keys=()
+    local -a keys=() slots=() key_slots=()
     local -A count=()
     while (( $# )); do
         case "$1" in
@@ -164,7 +170,18 @@ cmd_restore() {
         esac
         shift
     done
-    (( ${#keys[@]} )) || mapfile -t keys < <(pmm_state_keys "$PMM_SAVED_FILE")
+    # Each key's originals, one per device; a key with none is kept so
+    # pmm_restore_key says "nothing saved".
+    if (( ${#keys[@]} )); then
+        for key in "${keys[@]}"; do
+            mapfile -t key_slots < <(pmm_saved_slots "$key")
+            (( ${#key_slots[@]} )) || key_slots=("$key")
+            slots+=("${key_slots[@]}")
+        done
+        keys=("${slots[@]}")
+    else
+        mapfile -t keys < <(pmm_state_keys "$PMM_SAVED_FILE")
+    fi
     if (( ${#keys[@]} == 0 )); then
         printf 'Nothing saved: nothing to restore.\n'
         return 0
