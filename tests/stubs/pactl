@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Test stub for pactl (PulseAudio / pipewire-pulse). Default sink and source only.
+#   pactl info
+#   pactl get-sink-volume @DEFAULT_SINK@ | set-sink-volume @DEFAULT_SINK@ N%
+#   pactl get-source-mute @DEFAULT_SOURCE@ | set-source-mute @DEFAULT_SOURCE@ 0|1
+# State (shared with the wpctl stub): $PMM_STUB_STATE/volume (0-100,
+# default 20) and mic_mute (yes/no, default yes).
+# PMM_STUB_PACTL_FAIL=1 acts as if no PulseAudio server is running.
+if [[ "${PMM_STUB_PACTL_FAIL:-0}" == 1 ]]; then
+    echo "Connection failure: Connection refused" >&2
+    exit 1
+fi
+vol="${PMM_STUB_STATE:?}/volume"
+mute="$PMM_STUB_STATE/mic_mute"
+[[ -f "$vol" ]] || echo 20 > "$vol"
+[[ -f "$mute" ]] || echo yes > "$mute"
+
+[[ "${1:-}" == info ]] && { echo "Server Name: stub"; exit 0; }
+case "${1:-}:${2:-}" in
+    get-sink-volume:@DEFAULT_SINK@)
+        v="$(cat "$vol")"
+        printf 'Volume: front-left: %d /  %d%% / -41.94 dB,   front-right: %d /  %d%% / -41.94 dB\n        balance 0.00\n' \
+            $(( v * 65536 / 100 )) "$v" $(( v * 65536 / 100 )) "$v" ;;
+    set-sink-volume:@DEFAULT_SINK@)
+        [[ "${3:-}" =~ ^([0-9]+)%$ ]] || { echo "stub pactl: bad volume: ${3:-}" >&2; exit 2; }
+        echo "${BASH_REMATCH[1]}" > "$vol" ;;
+    get-source-mute:@DEFAULT_SOURCE@)
+        printf 'Mute: %s\n' "$(cat "$mute")" ;;
+    set-source-mute:@DEFAULT_SOURCE@)
+        case "${3:-}" in
+            1) echo yes > "$mute" ;;
+            0) echo no > "$mute" ;;
+            *) echo "stub pactl: bad mute: ${3:-}" >&2; exit 2 ;;
+        esac ;;
+    *) echo "stub pactl: unsupported: $*" >&2; exit 2 ;;
+esac

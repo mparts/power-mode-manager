@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Test stub for wpctl (PipeWire). Default sink and source only.
+#   wpctl status
+#   wpctl get-volume @DEFAULT_AUDIO_SINK@|@DEFAULT_AUDIO_SOURCE@
+#   wpctl set-volume @DEFAULT_AUDIO_SINK@ N%
+#   wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0|1
+# State (shared with the pactl stub): $PMM_STUB_STATE/volume (0-100,
+# default 20) and mic_mute (yes/no, default yes).
+# PMM_STUB_WPCTL_FAIL=1 acts as if no PipeWire server is running.
+if [[ "${PMM_STUB_WPCTL_FAIL:-0}" == 1 ]]; then
+    echo "Could not connect to PipeWire" >&2
+    exit 1
+fi
+vol="${PMM_STUB_STATE:?}/volume"
+mute="$PMM_STUB_STATE/mic_mute"
+[[ -f "$vol" ]] || echo 20 > "$vol"
+[[ -f "$mute" ]] || echo yes > "$mute"
+
+[[ "${1:-}" == status ]] && { echo "PipeWire 'pipewire-0' [stub]"; exit 0; }
+case "${1:-}:${2:-}" in
+    get-volume:@DEFAULT_AUDIO_SINK@)
+        awk '{ printf "Volume: %.2f\n", $1 / 100 }' "$vol" ;;
+    get-volume:@DEFAULT_AUDIO_SOURCE@)
+        m=""
+        [[ "$(cat "$mute")" == yes ]] && m=" [MUTED]"
+        printf 'Volume: 0.27%s\n' "$m" ;;
+    set-volume:@DEFAULT_AUDIO_SINK@)
+        [[ "${3:-}" =~ ^([0-9]+)%$ ]] || { echo "stub wpctl: bad volume: ${3:-}" >&2; exit 2; }
+        echo "${BASH_REMATCH[1]}" > "$vol" ;;
+    set-mute:@DEFAULT_AUDIO_SOURCE@)
+        case "${3:-}" in
+            1) echo yes > "$mute" ;;
+            0) echo no > "$mute" ;;
+            *) echo "stub wpctl: bad mute: ${3:-}" >&2; exit 2 ;;
+        esac ;;
+    *) echo "stub wpctl: unsupported: $*" >&2; exit 2 ;;
+esac
