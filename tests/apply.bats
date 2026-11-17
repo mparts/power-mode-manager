@@ -53,6 +53,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
 }
 
 @test "apply: an already-correct value is not set again" {
+    write_profile battery 'power_profile = power-saver'
     stub_set power_profile power-saver
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
@@ -174,6 +175,7 @@ MOD
 }
 
 @test "restore: prints a summary and logs a closing line" {
+    write_profile battery 'power_profile = power-saver'
     pmm apply --profile battery
     run pmm restore
     [ "$status" -eq 0 ]

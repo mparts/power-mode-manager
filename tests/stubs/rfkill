@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Test stub for rfkill: one bluetooth device (hci0) and one wifi (phy0).
+#   rfkill list [bluetooth] | block bluetooth | unblock bluetooth
+# State: $PMM_STUB_STATE/bluetooth_soft (yes/no, default no).
+# PMM_STUB_RFKILL_HARD=1 hard-blocks hci0 (unblock then has no effect).
+# PMM_STUB_RFKILL_NONE=1 leaves out the bluetooth device.
+state="${PMM_STUB_STATE:?}/bluetooth_soft"
+[[ -f "$state" ]] || echo no > "$state"
+hard=no
+[[ "${PMM_STUB_RFKILL_HARD:-0}" == 1 ]] && hard=yes
+
+print_bt() {
+    [[ "${PMM_STUB_RFKILL_NONE:-0}" == 1 ]] && return
+    printf '0: hci0: Bluetooth\n\tSoft blocked: %s\n\tHard blocked: %s\n' "$(cat "$state")" "$hard"
+}
+print_wifi() { printf '1: phy0: Wireless LAN\n\tSoft blocked: no\n\tHard blocked: no\n'; }
+
+case "${1:-}:${2:-}" in
+    list:)          print_bt; print_wifi ;;
+    list:bluetooth) print_bt ;;
+    block:bluetooth)   echo yes > "$state" ;;
+    unblock:bluetooth) echo no > "$state" ;;
+    *) echo "stub rfkill: unsupported: $*" >&2; exit 2 ;;
+esac

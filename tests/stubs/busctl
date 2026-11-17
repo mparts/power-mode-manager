@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Test stub for busctl. Fakes Cinnamon's screen brightness:
-#   busctl --user call org.cinnamon.SettingsDaemon.Power.Screen
-#     /org/cinnamon/SettingsDaemon/Power org.cinnamon.SettingsDaemon.Power.Screen
-#     GetPercentage | SetPercentage u N
-# State: $PMM_STUB_STATE/backlight (default 31).
-# PMM_STUB_BUSCTL_NO_SCREEN=1 answers as if the service isn't running.
-state="${PMM_STUB_STATE:?}/backlight"
-[[ -f "$state" ]] || echo 31 > "$state"
-screen=org.cinnamon.SettingsDaemon.Power.Screen
-
+# Test stub for busctl. Fakes two services:
+#   Cinnamon's screen brightness (session bus):
+#     busctl --user call org.cinnamon.SettingsDaemon.Power.Screen
+#       /org/cinnamon/SettingsDaemon/Power org.cinnamon.SettingsDaemon.Power.Screen
+#       GetPercentage | SetPercentage u N
+#     State: $PMM_STUB_STATE/backlight (default 31).
+#     PMM_STUB_BUSCTL_NO_SCREEN=1 answers as if the service isn't running.
+#   UPower's keyboard backlight (system bus, max 3):
+#     busctl --system call org.freedesktop.UPower /org/freedesktop/UPower/KbdBacklight
+#       org.freedesktop.UPower.KbdBacklight
+#       GetBrightness | GetMaxBrightness | SetBrightness i N
+#     State: $PMM_STUB_STATE/kbd_backlight (default 1).
+#     PMM_STUB_BUSCTL_NO_UPOWER=1 answers as if the service isn't running.
 [[ "${2:-}" == --timeout=* ]] && set -- "$1" "${@:3}"
+
+screen=org.cinnamon.SettingsDaemon.Power.Screen
 if [[ "${1:-}" == --user && "${2:-}" == call && "${3:-}" == "$screen" &&
       "${4:-}" == /org/cinnamon/SettingsDaemon/Power && "${5:-}" == "$screen" ]]; then
+    state="${PMM_STUB_STATE:?}/backlight"
+    [[ -f "$state" ]] || echo 31 > "$state"
     if [[ "${PMM_STUB_BUSCTL_NO_SCREEN:-0}" == 1 ]]; then
         echo "Call failed: The name $screen was not provided by any .service files" >&2
         exit 1
@@ -22,6 +29,27 @@ if [[ "${1:-}" == --user && "${2:-}" == call && "${3:-}" == "$screen" &&
             if [[ "${7:-}" == u && "${8:-}" =~ ^[0-9]+$ ]] && (( $8 <= 100 )); then
                 echo "$8" > "$state"
                 echo "u $8"
+                exit 0
+            fi
+            echo "Call failed: bad arguments" >&2; exit 1 ;;
+    esac
+fi
+
+if [[ "${1:-}" == --system && "${2:-}" == call && "${3:-}" == org.freedesktop.UPower &&
+      "${4:-}" == /org/freedesktop/UPower/KbdBacklight &&
+      "${5:-}" == org.freedesktop.UPower.KbdBacklight ]]; then
+    state="${PMM_STUB_STATE:?}/kbd_backlight"
+    [[ -f "$state" ]] || echo 1 > "$state"
+    if [[ "${PMM_STUB_BUSCTL_NO_UPOWER:-0}" == 1 ]]; then
+        echo "Call failed: The name org.freedesktop.UPower was not provided by any .service files" >&2
+        exit 1
+    fi
+    case "${6:-}" in
+        GetBrightness)    echo "i $(cat "$state")"; exit 0 ;;
+        GetMaxBrightness) echo "i 3"; exit 0 ;;
+        SetBrightness)
+            if [[ "${7:-}" == i && "${8:-}" =~ ^[0-9]+$ ]] && (( $8 <= 3 )); then
+                echo "$8" > "$state"
                 exit 0
             fi
             echo "Call failed: bad arguments" >&2; exit 1 ;;
