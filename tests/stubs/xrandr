@@ -2,6 +2,7 @@
 # Test stub for xrandr. Serves a copy of $PMM_STUB_XRANDR_FIXTURE kept in
 # $PMM_STUB_STATE/xrandr.txt; `--output O --mode M --rate R` moves the `*`
 # within O's mode M, and fails if M doesn't offer R.
+# `--output O --set Backlight N` changes O's Backlight property.
 # PMM_STUB_XRANDR_IGNORE_SET=1 makes a set succeed without changing anything.
 # PMM_STUB_XRANDR_NO_DISPLAY=1 fails every call, as with no X display.
 if [[ "${PMM_STUB_XRANDR_NO_DISPLAY:-0}" == 1 ]]; then
@@ -33,6 +34,16 @@ if [[ "${1:-}" == --output && "${3:-}" == --mode && "${5:-}" == --rate && $# -eq
         { print }
         END { exit found ? 0 : 1 }' "$state" > "$state.new" || {
             rm -f "$state.new"; echo "xrandr: Configure crtc 0 failed" >&2; exit 1; }
+    mv "$state.new" "$state"
+    exit 0
+fi
+if [[ "${1:-}" == --output && "${3:-}" == --set && "${4:-}" == Backlight && $# -eq 5 ]]; then
+    awk -v out="$2" -v val="$5" '
+        /^[^ \t]/ { inblk = ($1 == out) }
+        inblk && /^\tBacklight:/ { print "\tBacklight: " val " "; found = 1; next }
+        { print }
+        END { exit found ? 0 : 1 }' "$state" > "$state.new" || {
+            rm -f "$state.new"; echo "X Error: BadName (named color or font does not exist)" >&2; exit 1; }
     mv "$state.new" "$state"
     exit 0
 fi
