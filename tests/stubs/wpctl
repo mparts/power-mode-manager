@@ -1,36 +1,80 @@
 #!/usr/bin/env bash
-# Test stub for wpctl (PipeWire). Default sink and source only.
-#   wpctl status
-#   wpctl get-volume @DEFAULT_AUDIO_SINK@|@DEFAULT_AUDIO_SOURCE@
-#   wpctl set-volume @DEFAULT_AUDIO_SINK@ N%
-#   wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0|1
-# State (shared with the pactl stub): $PMM_STUB_STATE/volume (0-100,
-# default 20) and mic_mute (yes/no, default yes).
+# Test stub for wpctl (PipeWire 0.4: numeric ids or @DEFAULT_…@ only).
+#   wpctl status | inspect ID | get-volume ID | set-volume ID N% | set-mute ID 0|1
+# State and nodes: see audio_state.bash.
 # PMM_STUB_WPCTL_FAIL=1 acts as if no PipeWire server is running.
 if [[ "${PMM_STUB_WPCTL_FAIL:-0}" == 1 ]]; then
     echo "Could not connect to PipeWire" >&2
     exit 1
 fi
-vol="${PMM_STUB_STATE:?}/volume"
-mute="$PMM_STUB_STATE/mic_mute"
-[[ -f "$vol" ]] || echo 20 > "$vol"
-[[ -f "$mute" ]] || echo yes > "$mute"
+# shellcheck source=tests/stubs/audio_state.bash
+. "$(dirname "$0")/audio_state.bash"
 
-[[ "${1:-}" == status ]] && { echo "PipeWire 'pipewire-0' [stub]"; exit 0; }
-case "${1:-}:${2:-}" in
-    get-volume:@DEFAULT_AUDIO_SINK@)
-        awk '{ printf "Volume: %.2f\n", $1 / 100 }' "$vol" ;;
-    get-volume:@DEFAULT_AUDIO_SOURCE@)
-        m=""
-        [[ "$(cat "$mute")" == yes ]] && m=" [MUTED]"
-        printf 'Volume: 0.27%s\n' "$m" ;;
-    set-volume:@DEFAULT_AUDIO_SINK@)
+# node ID -> name, or exit 1 like wpctl does for an unknown id
+node() {
+    local id="$1"
+    case "$id" in
+        @DEFAULT_AUDIO_SINK@) default_sink; return ;;
+        @DEFAULT_AUDIO_SOURCE@) echo source_a; return ;;
+    esac
+    [[ "$id" =~ ^[0-9]+$ ]] || { echo "Error: '$id' is not a valid number" >&2; exit 1; }
+    [[ -n "${id_name[$id]:-}" ]] || { echo "Object '$id' not found" >&2; exit 1; }
+    echo "${id_name[$id]}"
+}
+
+if [[ "${1:-}" == status ]]; then
+    d="$(default_sink)"
+    ma=" " mb=" "
+    [[ "$d" == sink_a ]] && ma="*" || mb="*"
+    cat <<OUT
+PipeWire 'pipewire-0' [stub]
+ └─ Clients:
+        32. pipewire                            [1.0.5]
+
+Audio
+ ├─ Devices:
+ │      49. Stub HD Audio Controller            [alsa]
+ │  
+ ├─ Sinks:
+ │  $ma   61. Speakers                            [vol: 0.20]
+ │  $mb   98. Headset                             [vol: 0.20]
+ │  
+ ├─ Sources:
+ │  *   62. Microphone                          [vol: 0.27 MUTED]
+ │  
+ └─ Streams:
+        77. player
+
+Video
+ ├─ Sinks:
+ │      90. Not an audio sink
+ │  
+ └─ Streams:
+OUT
+    exit 0
+fi
+
+n="$(node "${2:-}")" || exit 1
+case "${1:-}" in
+    inspect)
+        printf 'id %s, type PipeWire:Interface:Node\n  * node.name = "%s"\n' "${name_id[$n]}" "$n" ;;
+    get-volume)
+        if is_sink "$n"; then
+            awk '{ printf "Volume: %.2f\n", $1 / 100 }' <<< "$(vol_get "$n")"
+        else
+            m=""
+            [[ "$(mute_get "$n")" == yes ]] && m=" [MUTED]"
+            printf 'Volume: 0.27%s\n' "$m"
+        fi ;;
+    set-volume)
+        is_sink "$n" || { echo "stub wpctl: set-volume on a source" >&2; exit 2; }
         [[ "${3:-}" =~ ^([0-9]+)%$ ]] || { echo "stub wpctl: bad volume: ${3:-}" >&2; exit 2; }
-        echo "${BASH_REMATCH[1]}" > "$vol" ;;
-    set-mute:@DEFAULT_AUDIO_SOURCE@)
+        vol_set "$n" "${BASH_REMATCH[1]}" ;;
+    set-mute)
+        is_sink "$n" && { echo "stub wpctl: set-mute on a sink" >&2; exit 2; }
         case "${3:-}" in
-            1) echo yes > "$mute" ;;
-            0) echo no > "$mute" ;;
+            1) mute_set "$n" yes ;;
+            0) mute_set "$n" no ;;
             *) echo "stub wpctl: bad mute: ${3:-}" >&2; exit 2 ;;
         esac ;;
     *) echo "stub wpctl: unsupported: $*" >&2; exit 2 ;;

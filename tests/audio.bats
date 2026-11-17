@@ -15,25 +15,25 @@ log() { cat "$XDG_STATE_HOME/power-mode-manager/pmm.log"; }
 @test "audio: apply and restore round-trip with wpctl" {
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
-    [ "$(stub_get volume)" = 35 ]
-    [ "$(stub_get mic_mute)" = no ]
-    grep -qx 'volume = 20' "$(saved_file)"
-    grep -qx 'mic = mute' "$(saved_file)"
-    log | grep -q 'volume: 20 → 35 (verified)'
-    log | grep -q 'mic: mute → unmute (verified)'
+    [ "$(stub_get volume.sink_a)" = 35 ]
+    [ "$(stub_get mic_mute.source_a)" = no ]
+    grep -qx 'volume = 20@sink_a' "$(saved_file)"
+    grep -qx 'mic = mute@source_a' "$(saved_file)"
+    log | grep -q 'volume: 20@sink_a → 35@sink_a (verified)'
+    log | grep -q 'mic: mute@source_a → unmute@source_a (verified)'
 
     run pmm restore
     [ "$status" -eq 0 ]
-    [ "$(stub_get volume)" = 20 ]
-    [ "$(stub_get mic_mute)" = yes ]
+    [ "$(stub_get volume.sink_a)" = 20 ]
+    [ "$(stub_get mic_mute.source_a)" = yes ]
 }
 
 @test "audio: volume above 100 and an unknown mic value are errors" {
     write_profile battery 'volume = 101' 'mic = maybe'
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
-    [ ! -e "$PMM_STUB_STATE/volume" ] || [ "$(stub_get volume)" = 20 ]
-    [ ! -e "$PMM_STUB_STATE/mic_mute" ] || [ "$(stub_get mic_mute)" = yes ]
+    [ ! -e "$PMM_STUB_STATE/volume.sink_a" ]
+    [ ! -e "$PMM_STUB_STATE/mic_mute.source_a" ]
     log | grep -q "volume: invalid value '101'"
     log | grep -q "mic: invalid value 'maybe': must be mute or unmute"
 }
@@ -42,13 +42,67 @@ log() { cat "$XDG_STATE_HOME/power-mode-manager/pmm.log"; }
     export PMM_STUB_WPCTL_FAIL=1
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
-    [ "$(stub_get volume)" = 35 ]
-    [ "$(stub_get mic_mute)" = no ]
+    [ "$(stub_get volume.sink_a)" = 35 ]
+    [ "$(stub_get mic_mute.source_a)" = no ]
 
     run pmm restore
     [ "$status" -eq 0 ]
-    [ "$(stub_get volume)" = 20 ]
-    [ "$(stub_get mic_mute)" = yes ]
+    [ "$(stub_get volume.sink_a)" = 20 ]
+    [ "$(stub_get mic_mute.source_a)" = yes ]
+}
+
+# The bug from #15: a default-device change (e.g. a Bluetooth headset)
+# between apply and restore must not send the old value to the new device.
+restore_after_default_change() {
+    write_profile battery 'volume = 35'
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    [ "$(stub_get volume.sink_a)" = 35 ]
+    stub_set default_sink sink_b
+    stub_set volume.sink_b 60
+
+    run pmm status
+    [ "$status" -eq 0 ]
+    [[ "$output" != *drifted* ]]
+
+    run pmm restore
+    [ "$status" -eq 0 ]
+    [ "$(stub_get volume.sink_a)" = 20 ]
+    [ "$(stub_get volume.sink_b)" = 60 ]
+    [ ! -s "$(saved_file)" ] || ! grep -q '^volume' "$(saved_file)"
+}
+
+@test "audio: restore goes to the original sink after the default changes (wpctl)" {
+    restore_after_default_change
+}
+
+@test "audio: restore goes to the original sink after the default changes (pactl)" {
+    export PMM_STUB_WPCTL_FAIL=1
+    restore_after_default_change
+}
+
+@test "audio: restore to a sink that is gone fails and keeps the saved value" {
+    write_profile battery 'volume = 35'
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    sed -i 's/^volume = .*/volume = 20@sink_gone/' "$(saved_file)"
+
+    run pmm restore
+    [ "$status" -eq 1 ]
+    grep -qx 'volume = 20@sink_gone' "$(saved_file)"
+    log | grep -q "volume: sink 'sink_gone' not found"
+    [ "$(stub_get volume.sink_a)" = 35 ]
+}
+
+@test "audio: a plain saved value (no device) restores to the default" {
+    write_profile battery 'volume = 35'
+    run pmm apply --profile battery
+    [ "$status" -eq 0 ]
+    sed -i 's/^volume = .*/volume = 20/' "$(saved_file)"
+
+    run pmm restore
+    [ "$status" -eq 0 ]
+    [ "$(stub_get volume.sink_a)" = 20 ]
 }
 
 @test "audio: no audio server is skipped, not an error" {

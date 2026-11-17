@@ -78,15 +78,18 @@ status_settings() {
     printf '  %-16s %-14s %-14s %s\n' SETTING CURRENT WANTED SAVED
     for key in "${keys[@]}"; do
         mod="$(pmm_key_module "$key")"
+        # Read through the applied value, so a module whose values name a
+        # device (display, audio) checks the device pmm set, not today's default.
+        applied="$(pmm_state_get "$PMM_APPLIED_FILE" "$key")" || applied=""
         if "mod_${mod}_available" >/dev/null; then
-            cur="$("mod_${mod}_get" "$key" 2>/dev/null)" || cur="?"
+            cur="$("mod_${mod}_get" "$key" ${applied:+"$applied"} 2>/dev/null)" || cur="?"
         else
             cur="unavailable"
         fi
         want="${PMM_PROFILE[$key]:--}"
         saved="$(pmm_state_get "$PMM_SAVED_FILE" "$key")" || saved="-"
         flag=""
-        if applied="$(pmm_state_get "$PMM_APPLIED_FILE" "$key")" && [[ "$cur" != "$applied" ]]; then
+        if [[ -n "$applied" && "$cur" != "$applied" ]]; then
             flag="  drifted"
         fi
         printf '  %-16s %-14s %-14s %s%s\n' "$key" "$cur" "$want" "$saved" "$flag"
