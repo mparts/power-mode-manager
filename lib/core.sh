@@ -345,18 +345,22 @@ pmm_key_module() {
     return 1
 }
 
-# pmm_key_is_option KEY -> 0 if a module declares KEY in PMM_OPTS_<module>:
-# a config-only option it reads itself, never applied, saved or restored.
-pmm_key_is_option() {
+# pmm_option_module KEY -> prints the module that declares KEY in
+# PMM_OPTS_<module> (a config-only option it reads itself, never applied,
+# saved or restored); 1 if none.
+pmm_option_module() {
     local key="$1" mod opts o
     for mod in "${PMM_MODULES[@]}"; do
         opts="PMM_OPTS_${mod}[@]"
         for o in "${!opts}"; do
-            [[ "$key" == "$o" ]] && return 0
+            [[ "$key" == "$o" ]] && printf '%s\n' "$mod" && return 0
         done
     done
     return 1
 }
+
+# pmm_key_is_option KEY -> 0 if KEY is a module option.
+pmm_key_is_option() { pmm_option_module "$1" >/dev/null; }
 
 # pmm_keys_ordered KEY... -> prints the settings to apply, in application
 # order (module order, then name); skips options, warns about unknown keys.
