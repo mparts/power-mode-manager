@@ -20,6 +20,7 @@ Commands:
                             Put back the values saved before pmm changed them
   config check              Check pmm.conf, ac.conf and battery.conf against
                             this machine as it is now; changes nothing
+  log [-f]                  Show the log (-f: follow it)
   help                      Show this help
   --version    Show the version
 
@@ -268,6 +269,24 @@ cmd_config() {
     (( problems == 0 )) || return 2
 }
 
+# pmm log [-f] -> prints pmm.log.1 then pmm.log (all history, oldest first);
+# -f follows the log from its last 20 lines, through rotation, and waits for
+# it if there is none yet. No log is not an error.
+cmd_log() {
+    local f="$PMM_LOG_FILE"
+    case "$*" in
+        -f) exec tail -n 20 -F -- "$f" ;;
+        "") ;;
+        *) pmm_err "usage: pmm log [-f]"; return 2 ;;
+    esac
+    if [[ ! -f "$f" && ! -f "$f.1" ]]; then
+        printf 'No log yet (%s)\n' "$f"
+        return 0
+    fi
+    [[ ! -f "$f.1" ]] || cat -- "$f.1"
+    [[ ! -f "$f" ]] || cat -- "$f"
+}
+
 main() {
     local cmd="${1:-}"
     case "$cmd" in
@@ -277,6 +296,12 @@ main() {
     esac
 
     pmm_init_paths
+    # The log stays readable when the config is broken.
+    if [[ "$cmd" == log ]]; then
+        shift
+        cmd_log "$@"
+        return
+    fi
     local cfg_bad=0
     if ! pmm_config_load; then
         [[ "$cmd" == config ]] || return 2
