@@ -103,7 +103,7 @@ status_settings() {
 }
 
 cmd_apply() {
-    local dry=0 profile="" key
+    local dry=0 profile="" key summary
     local -a keys=()
     local -A count=() verdict=()
     while (( $# )); do
@@ -154,7 +154,9 @@ cmd_apply() {
     done
     pmm_log INFO core "profile $profile done (${count[failed]:-0} failed)"
     pmm_unlock
-    pmm_summary "$profile" changed count
+    summary="$(pmm_summary "$profile" changed count)"
+    printf '%s\n' "$summary"
+    (( ${count[changed]:-0} == 0 )) || pmm_announce "$profile" "${summary#"$profile": }"
     (( ${count[failed]:-0} == 0 ))
 }
 

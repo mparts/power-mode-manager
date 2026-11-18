@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test stub for paplay: appends its arguments, one call per line, to
+# $PMM_STUB_STATE/paplay.calls.
+printf '%s\n' "$*" >> "${PMM_STUB_STATE:?}/paplay.calls"
