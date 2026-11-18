@@ -82,7 +82,7 @@ status_settings() {
         # Read through the applied value, so a module whose values name a
         # device (display, audio) checks the device pmm set, not today's default.
         applied="$(pmm_state_get "$PMM_APPLIED_FILE" "$key")" || applied=""
-        if "mod_${mod}_available" >/dev/null && pmm_key_available "$mod" "$key" >/dev/null; then
+        if ( "mod_${mod}_available" >/dev/null && pmm_key_available "$mod" "$key" >/dev/null ); then
             cur="$("mod_${mod}_get" "$key" ${applied:+"$applied"} 2>/dev/null)" || cur="?"
         else
             cur="unavailable"

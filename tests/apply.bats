@@ -349,3 +349,35 @@ MOD
     [ "$status" -eq 0 ]
     [[ "$output" =~ power_profile\ +performance\ +power-saver\ +balanced\ +drifted ]]
 }
+
+@test "status: a module whose available exits doesn't end the table" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    cp "$PMM_REPO"/lib/modules/power_profile.sh "$mods/"
+    cat > "$mods/quitter.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_quitter=(alpha)
+mod_quitter_available() { exit 5; }
+mod_quitter_validate() { printf '%s\n' "$2"; }
+mod_quitter_get() { echo 0; }
+mod_quitter_set() { :; }
+MOD
+    # zfine: runs after quitter (unlisted modules go in name order).
+    cat > "$mods/zfine.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_zfine=(gamma)
+mod_zfine_available() { :; }
+mod_zfine_validate() { printf '%s\n' "$2"; }
+mod_zfine_get() { echo 0; }
+mod_zfine_set() { :; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    fake_supply ACAD type=Mains online=1
+    write_profile ac 'power_profile = performance' 'alpha = 1' 'gamma = 3'
+
+    run pmm status
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ power_profile\ +balanced\ +performance ]]
+    [[ "$output" =~ alpha\ +unavailable\ +1 ]]
+    [[ "$output" =~ gamma\ +0\ +3 ]]
+}
