@@ -20,6 +20,8 @@ Commands:
                             Put back the values saved before pmm changed them
   config check              Check pmm.conf, ac.conf and battery.conf against
                             this machine as it is now; changes nothing
+  daemon                    Apply now, then re-apply on every plug/unplug;
+                            one daemon at a time (started at login)
   log [-f]                  Show the log (-f: follow it)
   help                      Show this help
   --version    Show the version
@@ -287,6 +289,146 @@ cmd_log() {
     [[ ! -f "$f" ]] || cat -- "$f"
 }
 
+# pmm daemon -> applies the profile for the current AC state, then again
+# on each plug/unplug (design §6): udev power_supply events with a debounce,
+# plus a re-check every poll_interval seconds, which is all that's left when
+# udevadm is missing or its monitor stops. One daemon at a time (a second
+# one exits 0); TERM, INT and HUP stop it.
+cmd_daemon() {
+    local line rc
+    if (( $# )); then
+        pmm_err "usage: pmm daemon"
+        return 2
+    fi
+    if ! pmm_daemon_lock; then
+        pmm_log INFO daemon "already running (lock $PMM_DAEMON_LOCK_FILE): exiting"
+        return 0
+    fi
+    DAEMON_LAST=""
+    DAEMON_MON_PID=""
+    DAEMON_MON_FD=""
+    DAEMON_SLEEP_PID=""
+    trap daemon_stop TERM INT HUP
+    pmm_log INFO daemon "started (pid $$, debounce ${PMM_CFG[debounce]} s, poll ${PMM_CFG[poll_interval]} s)"
+
+    # Monitor first: a plug/unplug during the first apply still sends an event.
+    daemon_monitor_start
+    daemon_wait_x
+    daemon_reconcile
+    while :; do
+        if [[ -n "$DAEMON_MON_PID" ]]; then
+            read -r -t "${PMM_CFG[poll_interval]}" -u "$DAEMON_MON_FD" line
+            rc=$?
+            if (( rc == 0 )); then
+                # Only events count, not udevadm's header lines.
+                [[ ! "$line" =~ ^UDEV[[:space:]]+\[ ]] || daemon_debounce
+            elif (( rc <= 128 )); then
+                daemon_monitor_lost
+            fi
+        else
+            daemon_sleep "${PMM_CFG[poll_interval]}"
+        fi
+        daemon_reconcile
+    done
+}
+
+# Children must not hold the daemon lock (or the monitor pipe): one that
+# outlives the daemon would make the next `pmm daemon` exit as a duplicate.
+daemon_close_fds() {
+    [[ -z "${PMM_DAEMON_LOCK_FD:-}" ]] || exec {PMM_DAEMON_LOCK_FD}>&-
+    [[ -z "${DAEMON_MON_FD:-}" ]] || exec {DAEMON_MON_FD}<&-
+}
+
+# Interruptible sleep: a stop signal is handled at once, not after it.
+daemon_sleep() {
+    { daemon_close_fds; exec sleep "$1"; } &
+    DAEMON_SLEEP_PID=$!
+    wait "$DAEMON_SLEEP_PID"
+    DAEMON_SLEEP_PID=""
+}
+
+# Before the first apply only: wait up to 10 s for the X display.
+daemon_wait_x() {
+    local i
+    pmm_have xrandr || return 0
+    for (( i = 0; i < 10; i++ )); do
+        ( daemon_close_fds; exec xrandr --query ) >/dev/null 2>&1 && return 0
+        daemon_sleep 1
+    done
+    pmm_log WARN daemon "xrandr --query still fails after 10 s: applying anyway"
+}
+
+# Applies until the profile last applied matches the AC state, re-reading
+# the state after each apply (it may change during one). A failed apply
+# still counts as applied: it's retried on the next AC change, not every poll.
+daemon_reconcile() {
+    local rc
+    while :; do
+        pmm_detect_ac
+        [[ "$PMM_AC_STATE" != "$DAEMON_LAST" ]] || return 0
+        if [[ "$PMM_AC_STATE" == none ]]; then
+            pmm_log WARN daemon "no AC state (no readable Mains power supply): nothing changed"
+            DAEMON_LAST=none
+            return 0
+        fi
+        pmm_log INFO daemon "AC state ${DAEMON_LAST:-at start}: $PMM_AC_STATE"
+        DAEMON_LAST="$PMM_AC_STATE"
+        rc=0
+        # A stop signal (HUP at logout) lets the apply finish: the daemon
+        # stops after it, not between saving an original and setting it.
+        ( daemon_close_fds; trap 'DAEMON_STOPPING=1' TERM INT HUP
+          cmd_apply --profile "$DAEMON_LAST" ) || rc=$?
+        (( rc == 0 )) || pmm_log WARN daemon "apply $DAEMON_LAST exited $rc"
+    done
+}
+
+# Starts `udevadm monitor` as a coprocess; without udevadm, polling only.
+daemon_monitor_start() {
+    if ! pmm_have udevadm; then
+        pmm_log WARN daemon "udevadm not found: polling every ${PMM_CFG[poll_interval]} s"
+        return 0
+    fi
+    # The monitor must not hold the daemon lock after the daemon is gone.
+    coproc PMM_MON {
+        daemon_close_fds
+        exec udevadm monitor --udev --subsystem-match=power_supply 2>/dev/null
+    }
+    # Copy pid and read end at once: bash closes and unsets PMM_MON when it
+    # reaps the coprocess, which a monitor that fails at once may already be.
+    DAEMON_MON_PID="${PMM_MON_PID:-}"
+    if [[ -n "$DAEMON_MON_PID" && -n "${PMM_MON[0]:-}" ]] &&
+        exec {DAEMON_MON_FD}<&"${PMM_MON[0]}"; then
+        pmm_log INFO daemon "watching udev power_supply events (pid $DAEMON_MON_PID)"
+    else
+        DAEMON_MON_FD=""
+        daemon_monitor_lost
+    fi
+}
+
+# The monitor's output ended: log once, then poll.
+daemon_monitor_lost() {
+    [[ -z "$DAEMON_MON_PID" ]] || wait "$DAEMON_MON_PID" 2>/dev/null
+    [[ -z "$DAEMON_MON_FD" ]] || exec {DAEMON_MON_FD}<&-
+    DAEMON_MON_PID=""
+    DAEMON_MON_FD=""
+    pmm_log WARN daemon "udev monitor stopped: polling every ${PMM_CFG[poll_interval]} s"
+}
+
+# After an event: wait out the debounce, then drop the events queued meanwhile.
+daemon_debounce() {
+    local line
+    daemon_sleep "${PMM_CFG[debounce]}"
+    while read -r -t 0.05 -u "$DAEMON_MON_FD" line; do :; done
+}
+
+daemon_stop() {
+    trap - TERM INT HUP
+    [[ -z "$DAEMON_MON_PID" ]] || kill "$DAEMON_MON_PID" 2>/dev/null
+    [[ -z "$DAEMON_SLEEP_PID" ]] || kill "$DAEMON_SLEEP_PID" 2>/dev/null
+    pmm_log INFO daemon "stopped"
+    exit 0
+}
+
 main() {
     local cmd="${1:-}"
     case "$cmd" in
@@ -315,6 +457,7 @@ main() {
         apply)   cmd_apply "$@" ;;
         restore) cmd_restore "$@" ;;
         config)  cmd_config "$cfg_bad" "$@" ;;
+        daemon)  cmd_daemon "$@" ;;
         *)
             pmm_err "unknown command '$cmd'"
             usage >&2

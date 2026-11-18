@@ -21,6 +21,7 @@ pmm_init_paths() {
     else
         PMM_LOCK_FILE="/tmp/pmm-$UID.lock"
     fi
+    PMM_DAEMON_LOCK_FILE="${PMM_LOCK_FILE%.lock}-daemon.lock"
 }
 
 # ---------------------------------------------------------------- helpers
@@ -198,6 +199,14 @@ pmm_lock() {
     else
         flock "$PMM_LOCK_FD"
     fi
+}
+
+# pmm_daemon_lock -> 0 when this process is the only daemon, 1 otherwise.
+# Its own file: the daemon runs applies, which take PMM_LOCK_FILE.
+pmm_daemon_lock() {
+    mkdir -p "${PMM_DAEMON_LOCK_FILE%/*}" || return 1
+    exec {PMM_DAEMON_LOCK_FD}>>"$PMM_DAEMON_LOCK_FILE" || return 1
+    flock -n "$PMM_DAEMON_LOCK_FD"
 }
 
 pmm_unlock() {

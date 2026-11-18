@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Test stub for udevadm. `monitor ...` prints udevadm's header lines, then
+# follows $PMM_STUB_STATE/udev.events (tests append event lines to it).
+# PMM_STUB_UDEVADM_FAIL=1 makes it exit at once, as a monitor that dies.
+[[ "${PMM_STUB_UDEVADM_FAIL:-0}" == 1 ]] && exit 1
+[[ "${1:-}" == monitor ]] || { echo "udevadm stub: only monitor" >&2; exit 2; }
+events="${PMM_STUB_STATE:?}/udev.events"
+touch "$events"
+printf 'monitor will print the received events for:\n'
+printf 'UDEV - the event which udev sends out after rule processing\n\n'
+exec tail -n +1 -F "$events" 2>/dev/null
