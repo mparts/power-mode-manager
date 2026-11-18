@@ -491,10 +491,17 @@ pmm_skip_key() {
     fi
 }
 
+# pmm_mod_set MOD KEY VALUE -> runs the module's set in its own subshell, so a
+# module that calls exit (even with an outcome code such as 3) only fails this
+# call; returns set's status.
+pmm_mod_set() { ( "mod_${1}_set" "$2" "$3" ); }
+
 # pmm_apply_key KEY VALUE DRY_RUN [OPTS] -> runs design §8's flow for one key.
 # OPTS is the module's options verdict: check (default: check them here), ok
 # (already checked) or bad (already reported: the key is not applied).
-# Run it in a subshell: a failing module can't affect the others.
+# Run it in a subshell: a failing module can't affect the others. That subshell
+# exits with the outcome code, so module calls must not exit it: get, validate
+# and available run in $(...), set via pmm_mod_set.
 # Returns a PMM_RC_* code: changed (or would change), unchanged, skipped
 # (module, or this key's device, unavailable) or failed.
 pmm_apply_key() {
@@ -546,10 +553,10 @@ pmm_apply_key() {
         pmm_log ERROR "$mod" "$key: cannot save original value, not changing it"
         return 1
     }
-    if ! "mod_${mod}_set" "$key" "$want"; then
-        pmm_log ERROR "$mod" "$key: setting $cur → $want failed"
+    pmm_mod_set "$mod" "$key" "$want" || {
+        pmm_log ERROR "$mod" "$key: setting $cur → $want failed (status $?)"
         return 1
-    fi
+    }
     after="$("mod_${mod}_get" "$key" "$want")"
     if [[ "$after" != "$want" ]]; then
         pmm_log ERROR "$mod" "$key: $cur → $want not verified (now '$after')"
@@ -592,10 +599,10 @@ pmm_restore_key() {
     fi
     local rc="$PMM_RC_CHANGED"
     if [[ "$cur" != "$saved" ]]; then
-        if ! "mod_${mod}_set" "$key" "$saved"; then
-            pmm_log ERROR "$mod" "$key: restoring $cur → $saved failed"
+        pmm_mod_set "$mod" "$key" "$saved" || {
+            pmm_log ERROR "$mod" "$key: restoring $cur → $saved failed (status $?)"
             return 1
-        fi
+        }
         after="$("mod_${mod}_get" "$key" "$saved")"
         if [[ "$after" != "$saved" ]]; then
             pmm_log ERROR "$mod" "$key: restore $cur → $saved not verified (now '$after')"

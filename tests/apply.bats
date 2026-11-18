@@ -166,7 +166,8 @@ MOD
     [ "$status" -eq 1 ]
     [[ "$output" == *"2 changed, 0 unchanged, 2 failed"* ]]
     local log="$XDG_STATE_HOME/power-mode-manager/pmm.log"
-    grep -qE "ERROR +broken +alpha: setting 0 → 1 failed" "$log"
+    grep -qE "ERROR +broken +alpha: setting 0 → 1 failed \(status 1\)" "$log"
+    grep -qE "ERROR +broken +beta: setting 0 → 2 failed \(status 7\)" "$log"
     # gamma is applied after the failures, not before.
     local fail_at gamma_at
     fail_at="$(grep -nE 'broken +alpha:' "$log" | cut -d: -f1)"
@@ -178,6 +179,51 @@ MOD
     grep -qx 'power_profile = performance' "$(applied_file)"
     run grep -qE '^(alpha|beta) ' "$(applied_file)"
     [ "$status" -ne 0 ]
+}
+
+@test "apply: a module whose set exits with an outcome code is counted as failed" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    # exit 3 is PMM_RC_UNCHANGED: it must not be counted as unchanged.
+    cat > "$mods/quitter.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_quitter=(delta)
+mod_quitter_available() { :; }
+mod_quitter_validate() { printf '%s\n' "$2"; }
+mod_quitter_get() { echo 0; }
+mod_quitter_set() { exit 3; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    write_profile ac 'delta = 1'
+
+    run pmm apply --profile ac
+    [ "$status" -eq 1 ]
+    [ "${lines[-1]}" = "ac: 0 changed, 0 unchanged, 1 failed" ]
+    grep -qE "ERROR +quitter +delta: setting 0 → 1 failed \(status 3\)" \
+        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+}
+
+@test "restore: a module whose set exits with an outcome code is counted as failed" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    cat > "$mods/quitter.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_quitter=(delta)
+mod_quitter_available() { :; }
+mod_quitter_validate() { printf '%s\n' "$2"; }
+mod_quitter_get() { echo 0; }
+mod_quitter_set() { exit 3; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    mkdir -p "$XDG_STATE_HOME/power-mode-manager"
+    printf 'delta = 1\n' > "$(saved_file)"
+
+    run pmm restore
+    [ "$status" -eq 1 ]
+    [ "${lines[-1]}" = "restore: 0 restored, 0 unchanged, 1 failed" ]
+    grep -qE "ERROR +quitter +delta: restoring 0 → 1 failed \(status 3\)" \
+        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -qx 'delta = 1' "$(saved_file)"
 }
 
 @test "apply: prints a summary line, also when not on a terminal" {
