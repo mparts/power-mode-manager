@@ -179,6 +179,59 @@ MOD
     grep -qx 'power_profile = performance' "$(applied_file)"
     run grep -qE '^(alpha|beta) ' "$(applied_file)"
     [ "$status" -ne 0 ]
+    # A failed set leaves no original behind; applied ones keep theirs.
+    run grep -qE '^(alpha|beta) ' "$(saved_file)"
+    [ "$status" -ne 0 ]
+    grep -qE '^power_profile = ' "$(saved_file)"
+}
+
+@test "apply: a failed set keeps an original saved by an earlier apply" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    cat > "$mods/flaky.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_flaky=(delta)
+mod_flaky_available() { :; }
+mod_flaky_validate() { printf '%s\n' "$2"; }
+mod_flaky_get() { echo 5; }
+mod_flaky_set() { return 1; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    mkdir -p "$(dirname "$(saved_file)")"
+    printf 'delta = 1\n' > "$(saved_file)"
+    write_profile ac 'delta = 2'
+
+    run pmm apply --profile ac
+    [ "$status" -eq 1 ]
+    grep -qx 'delta = 1' "$(saved_file)"
+}
+
+@test "apply: a failed apply keeps the original only if the device changed" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    # delta: set changes the value, then fails. epsilon: set "succeeds" but
+    # the device ignores it, so verify fails with nothing changed.
+    cat > "$mods/flaky.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_flaky=(delta epsilon)
+mod_flaky_available() { :; }
+mod_flaky_validate() { printf '%s\n' "$2"; }
+mod_flaky_get() { cat "$PMM_STUB_STATE/flaky_$1" 2>/dev/null || echo 0; }
+mod_flaky_set() {
+    [[ "$1" == epsilon ]] && return 0
+    printf '%s\n' "$2" > "$PMM_STUB_STATE/flaky_$1"
+    return 1
+}
+MOD
+    export PMM_MODULES_DIR="$mods"
+    write_profile ac 'delta = 1' 'epsilon = 2'
+
+    run pmm apply --profile ac
+    [ "$status" -eq 1 ]
+    [ "${lines[-1]}" = "ac: 0 changed, 0 unchanged, 2 failed" ]
+    grep -qx 'delta = 0' "$(saved_file)"
+    run grep -q '^epsilon ' "$(saved_file)"
+    [ "$status" -ne 0 ]
 }
 
 @test "apply: a module whose set exits with an outcome code is counted as failed" {

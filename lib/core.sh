@@ -269,7 +269,8 @@ pmm_saved_slots() {
 
 # pmm_save_original KEY VALUE -> first write wins per device, until restore
 # unsets it. An original saved under the plain key with the same device
-# (older pmm) counts as that device's.
+# (older pmm) counts as that device's. Prints the slot when it saved a new
+# original, nothing when one was already there.
 pmm_save_original() {
     local slot k
     slot="$(pmm_saved_slot "$1" "$2")"
@@ -277,7 +278,8 @@ pmm_save_original() {
         [[ "$(pmm_saved_slot "$1" "$(pmm_state_get "$PMM_SAVED_FILE" "$k")")" == "$slot" ]] &&
             return 0
     done < <(pmm_saved_slots "$1")
-    pmm_state_set "$PMM_SAVED_FILE" "$slot" "$2"
+    pmm_state_set "$PMM_SAVED_FILE" "$slot" "$2" || return 1
+    printf '%s\n' "$slot"
 }
 
 # ---------------------------------------------------------------- commands
@@ -496,6 +498,16 @@ pmm_skip_key() {
 # call; returns set's status.
 pmm_mod_set() { ( "mod_${1}_set" "$2" "$3" ); }
 
+# pmm_forget_unchanged MOD KEY SLOT CUR NOW -> after a failed apply, forgets
+# the original saved just now (SLOT, empty if one was already there) when the
+# device still reads CUR: pmm changed nothing, so a later restore must not
+# overwrite a hand change. If the device did change, the original stays.
+pmm_forget_unchanged() {
+    [[ -n "$3" && "$5" == "$4" ]] || return 0
+    pmm_state_unset "$PMM_SAVED_FILE" "$3" ||
+        pmm_log WARN "$1" "$2: cannot drop the original saved for an unchanged setting"
+}
+
 # pmm_apply_key KEY VALUE DRY_RUN [OPTS] -> runs design §8's flow for one key.
 # OPTS is the module's options verdict: check (default: check them here), ok
 # (already checked) or bad (already reported: the key is not applied).
@@ -505,7 +517,7 @@ pmm_mod_set() { ( "mod_${1}_set" "$2" "$3" ); }
 # Returns a PMM_RC_* code: changed (or would change), unchanged, skipped
 # (module, or this key's device, unavailable) or failed.
 pmm_apply_key() {
-    local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after
+    local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after new_slot
     mod="$(pmm_key_module "$key")" || return 1
 
     if ! msg="$("mod_${mod}_available")"; then
@@ -549,17 +561,20 @@ pmm_apply_key() {
         return "$PMM_RC_CHANGED"
     fi
 
-    pmm_save_original "$key" "$cur" || {
+    new_slot="$(pmm_save_original "$key" "$cur")" || {
         pmm_log ERROR "$mod" "$key: cannot save original value, not changing it"
         return 1
     }
     pmm_mod_set "$mod" "$key" "$want" || {
         pmm_log ERROR "$mod" "$key: setting $cur → $want failed (status $?)"
+        after="$("mod_${mod}_get" "$key" "$want")" || after="?"
+        pmm_forget_unchanged "$mod" "$key" "$new_slot" "$cur" "$after"
         return 1
     }
     after="$("mod_${mod}_get" "$key" "$want")"
     if [[ "$after" != "$want" ]]; then
         pmm_log ERROR "$mod" "$key: $cur → $want not verified (now '$after')"
+        pmm_forget_unchanged "$mod" "$key" "$new_slot" "$cur" "$after"
         return 1
     fi
     pmm_state_set "$PMM_APPLIED_FILE" "$key" "$want"
