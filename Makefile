@@ -3,9 +3,10 @@
 
 SHELL := /bin/bash
 
-# Shell sources to lint; the v1 scripts at the repo root are excluded (being replaced).
+# Shell sources to lint. The v1 scripts at the repo root are not linted (being removed).
 LINT_DIRS  := bin lib
-LINT_FILES  = $(shell find $(LINT_DIRS) -type f 2>/dev/null) $(wildcard tests/*.bash)
+LINT_ROOT  := install.sh
+LINT_FILES  = $(shell find $(LINT_DIRS) -type f 2>/dev/null) $(LINT_ROOT) $(wildcard tests/*.bash)
 
 .PHONY: lint test check-root-free
 
@@ -20,7 +21,7 @@ lint: check-root-free
 
 # Safety rule: pmm is user-level only (design §9.1).
 check-root-free:
-	@hits=$$(grep -rnE '\b(sudo|pkexec|doas)\b|\bsu ' $(LINT_DIRS) 2>/dev/null); \
+	@hits=$$(grep -rnE '\b(sudo|pkexec|doas)\b|\bsu ' $(LINT_DIRS) $(LINT_ROOT) 2>/dev/null); \
 	if [ -n "$$hits" ]; then \
 		echo "root-free check FAILED:"; echo "$$hits"; exit 1; \
 	fi; \

@@ -401,7 +401,7 @@ pmm_profile_load() {
     PMM_PROFILE=()
     PMM_PROFILE_FILE="$file"
     if [[ ! -f "$file" ]]; then
-        pmm_err "$file: not found (copy profiles/$name.conf there; the installer will do this)"
+        pmm_err "$file: not found (run install.sh, or copy profiles/$name.conf there)"
         return 1
     fi
     pmm_conf_parse "$file" PMM_PROFILE
