@@ -6,21 +6,18 @@
 set -uo pipefail
 
 SRC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+
+# Config, state and lock paths come from core, so the daemon check below matches pmm.
+[[ -f "$SRC/lib/core.sh" ]] || { printf 'Error: %s\n' "$SRC/lib/core.sh is missing. Nothing was removed." >&2; exit 1; }
+# shellcheck source=SCRIPTDIR/lib/core.sh
+source "$SRC/lib/core.sh"
+pmm_init_paths
+
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-
 CODE_DIR="$DATA_HOME/power-mode-manager"
-CONF_DIR="$CONFIG_HOME/power-mode-manager"
-STATE_DIR="$STATE_HOME/power-mode-manager"
 LINK="$HOME/.local/bin/pmm"
 AUTOSTART="$CONFIG_HOME/autostart/pmm.desktop"
-if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
-    LOCK="$XDG_RUNTIME_DIR/pmm.lock"
-else
-    LOCK="/tmp/pmm-$UID.lock"
-fi
-DAEMON_LOCK="${LOCK%.lock}-daemon.lock"
 
 ask() {
     local answer
@@ -35,7 +32,7 @@ die() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [[ ! -e "$CODE_DIR/.git" ]] || die "$CODE_DIR is a git checkout, not an install. It will not be removed."
 
 # A running daemon holds its lock. It would re-apply settings after the restore below.
-if [[ -e "$DAEMON_LOCK" ]] && ! flock -n "$DAEMON_LOCK" true; then
+if [[ -e "$PMM_DAEMON_LOCK_FILE" ]] && ! flock -n "$PMM_DAEMON_LOCK_FILE" true; then
     die "pmm daemon is running. Stop it with: pkill -f 'bin/pmm daemon'  Then run uninstall.sh again."
 fi
 
@@ -43,9 +40,9 @@ echo "Power Mode Manager uninstaller"
 echo
 
 # Saved originals: without a restore, those settings stay at pmm's values.
-if [[ -f "$STATE_DIR/saved.conf" ]] && grep -q '^[^#[:space:]]' "$STATE_DIR/saved.conf"; then
+if [[ -f "$PMM_SAVED_FILE" ]] && grep -q '^[^#[:space:]]' "$PMM_SAVED_FILE"; then
     echo "pmm still holds the original values of these settings:"
-    grep '^[^#[:space:]]' "$STATE_DIR/saved.conf" | sed 's/^/  /'
+    grep '^[^#[:space:]]' "$PMM_SAVED_FILE" | sed 's/^/  /'
     [[ -x "$CODE_DIR/bin/pmm" ]] || die "$CODE_DIR/bin/pmm is missing, so they cannot be restored. Nothing was removed."
     ask "Put them back with 'pmm restore' first?" || { echo "Nothing removed."; exit 0; }
     "$CODE_DIR/bin/pmm" restore || die "pmm restore failed. Nothing was removed."
@@ -53,7 +50,7 @@ if [[ -f "$STATE_DIR/saved.conf" ]] && grep -q '^[^#[:space:]]' "$STATE_DIR/save
 fi
 
 remove=()
-for p in "$CODE_DIR" "$AUTOSTART" "$LOCK" "$DAEMON_LOCK"; do
+for p in "$CODE_DIR" "$AUTOSTART" "$PMM_LOCK_FILE" "$PMM_DAEMON_LOCK_FILE"; do
     [[ -e "$p" ]] && remove+=("$p")
 done
 # Only our link: a pmm command from somewhere else is left alone.
@@ -79,10 +76,10 @@ else
 fi
 
 # Your own files: each asked separately, kept by default.
-for d in "$CONF_DIR" "$STATE_DIR"; do
+for d in "$PMM_CONFIG_DIR" "$PMM_STATE_DIR"; do
     [[ -d "$d" ]] || continue
     echo
-    if [[ "$d" == "$CONF_DIR" ]]; then
+    if [[ "$d" == "$PMM_CONFIG_DIR" ]]; then
         echo "Your config: $d"
     else
         echo "Log and saved values: $d"
