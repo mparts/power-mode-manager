@@ -26,11 +26,14 @@ pmm_init_paths() {
 
 # ---------------------------------------------------------------- helpers
 
+# pmm_trim VAR STRING -> sets VAR to STRING without leading or trailing
+# whitespace. Writes a variable, so callers need no $(...) fork.
 pmm_trim() {
-    local s="$1"
+    local -n _pmm_trim_out="$1"
+    local s="$2"
     s="${s#"${s%%[![:space:]]*}"}"
     s="${s%"${s##*[![:space:]]}"}"
-    printf '%s' "$s"
+    _pmm_trim_out="$s"
 }
 
 pmm_warn() { printf 'pmm: warning: %s\n' "$*" >&2; }
@@ -47,15 +50,15 @@ pmm_conf_parse() {
     [[ -r "$file" ]] || { pmm_err "$file: cannot read"; return 1; }
     while IFS= read -r line || [[ -n "$line" ]]; do
         n=$((n + 1))
-        line="$(pmm_trim "${line%%#*}")"
+        pmm_trim line "${line%%#*}"
         [[ -z "$line" ]] && continue
         if [[ "$line" != *=* ]]; then
             pmm_err "$file:$n: expected 'key = value', got '$line'"
             rc=1
             continue
         fi
-        key="$(pmm_trim "${line%%=*}")"
-        val="$(pmm_trim "${line#*=}")"
+        pmm_trim key "${line%%=*}"
+        pmm_trim val "${line#*=}"
         if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_.@-]*$ ]]; then
             pmm_err "$file:$n: invalid key '$key'"
             rc=1
@@ -120,7 +123,8 @@ pmm_log() {
     local level="$1" module="$2" line
     shift 2
     printf -v line '%(%Y-%m-%d %H:%M:%S)T %-5s %-13s %s' -1 "$level" "$module" "$*"
-    mkdir -p "$PMM_STATE_DIR" && printf '%s\n' "$line" >> "$PMM_LOG_FILE"
+    { [[ -d "$PMM_STATE_DIR" ]] || mkdir -p "$PMM_STATE_DIR"; } &&
+        printf '%s\n' "$line" >> "$PMM_LOG_FILE"
     if [[ -t 1 ]]; then
         printf '%s\n' "$line"
     fi
@@ -235,7 +239,7 @@ pmm_state_unset() {
     [[ -f "$file" ]] || return 0
     tmp="$(mktemp "$file.XXXXXX")" || return 1
     while IFS= read -r line || [[ -n "$line" ]]; do
-        k="$(pmm_trim "${line%%=*}")"
+        pmm_trim k "${line%%=*}"
         [[ "$line" == *=* && "$k" == "$key" ]] || printf '%s\n' "$line"
     done < "$file" > "$tmp"
     mv -f "$tmp" "$file"
@@ -244,7 +248,7 @@ pmm_state_unset() {
 # pmm_state_set FILE KEY VALUE -> replaces any previous value.
 pmm_state_set() {
     local file="$1" key="$2" val="$3"
-    mkdir -p "${file%/*}" || return 1
+    [[ -d "${file%/*}" ]] || mkdir -p "${file%/*}" || return 1
     pmm_state_unset "$file" "$key" || return 1
     printf '%s = %s\n' "$key" "$val" >> "$file"
 }
@@ -297,17 +301,15 @@ pmm_save_original() {
 pmm_have() { command -v "$1" >/dev/null 2>&1; }
 
 # pmm_run MODULE CMD ARGS... -> runs CMD; on failure logs it with its stderr.
-# stdout passes through so callers can capture it.
+# stdout passes through (fd 3) so callers can capture it; stderr is captured
+# in a variable, not a temp file.
 pmm_run() {
     local module="$1" err rc
     shift
-    err="$(mktemp)" || return 1
-    "$@" 2>"$err"
-    rc=$?
+    { err="$("$@" 2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
     if (( rc != 0 )); then
-        pmm_log ERROR "$module" "'$*' failed ($rc): $(tr '\n' ' ' < "$err")"
+        pmm_log ERROR "$module" "'$*' failed ($rc): ${err//$'\n'/ }"
     fi
-    rm -f "$err"
     return "$rc"
 }
 
@@ -328,7 +330,8 @@ pmm_modules_load() {
         [[ -f "$f" ]] || continue
         # shellcheck source=/dev/null
         source "$f"
-        found["$(basename "$f" .sh)"]=1
+        name="${f##*/}"
+        found["${name%.sh}"]=1
     done
     for name in "${PMM_MODULE_ORDER[@]}"; do
         [[ -n "${found[$name]+set}" ]] && PMM_MODULES+=("$name") && unset 'found[$name]'
@@ -409,10 +412,12 @@ pmm_profile_load() {
 
 # pmm_state_keys FILE -> prints the keys of a state file in file order.
 pmm_state_keys() {
-    local file="$1" line
+    local file="$1" line k
     [[ -f "$file" ]] || return 0
     while IFS= read -r line || [[ -n "$line" ]]; do
-        [[ "$line" == *=* ]] && pmm_trim "${line%%=*}" && printf '\n'
+        [[ "$line" == *=* ]] || continue
+        pmm_trim k "${line%%=*}"
+        printf '%s\n' "$k"
     done < "$file"
     return 0
 }
