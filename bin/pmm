@@ -378,7 +378,7 @@ daemon_reconcile() {
         rc=0
         # A stop signal (HUP at logout) lets the apply finish: the daemon
         # stops after it, not between saving an original and setting it.
-        ( daemon_close_fds; trap 'DAEMON_STOPPING=1' TERM INT HUP
+        ( daemon_close_fds; trap ':' TERM INT HUP
           cmd_apply --profile "$DAEMON_LAST" ) || rc=$?
         (( rc == 0 )) || pmm_log WARN daemon "apply $DAEMON_LAST exited $rc"
     done

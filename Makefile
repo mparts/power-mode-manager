@@ -6,18 +6,14 @@ SHELL := /bin/bash
 # Shell sources to lint.
 LINT_DIRS  := bin lib
 LINT_ROOT  := install.sh uninstall.sh
-LINT_FILES  = $(shell find $(LINT_DIRS) -type f 2>/dev/null) $(LINT_ROOT) $(wildcard tests/*.bash)
+LINT_FILES  = $(shell find $(LINT_DIRS) -type f) $(LINT_ROOT) $(wildcard tests/*.bash)
 
 .PHONY: lint test check-root-free install uninstall
 
 lint: check-root-free
 	@command -v shellcheck >/dev/null || { echo "shellcheck not found: install it (apt install shellcheck)"; exit 1; }
-	@if [ -n "$(strip $(LINT_FILES))" ]; then \
-		echo "shellcheck: $(words $(LINT_FILES)) file(s)"; \
-		shellcheck -x $(LINT_FILES) && echo "shellcheck: ok"; \
-	else \
-		echo "shellcheck: no files yet"; \
-	fi
+	@echo "shellcheck: $(words $(LINT_FILES)) file(s)"
+	@shellcheck -x $(LINT_FILES) && echo "shellcheck: ok"
 
 # Safety rule: pmm is user-level only, see docs/architecture.md.
 check-root-free:

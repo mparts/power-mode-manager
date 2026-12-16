@@ -402,7 +402,6 @@ declare -gA PMM_PROFILE=()
 pmm_profile_load() {
     local name="$1" file="$PMM_CONFIG_DIR/$1.conf"
     PMM_PROFILE=()
-    PMM_PROFILE_FILE="$file"
     if [[ ! -f "$file" ]]; then
         pmm_err "$file: not found (run install.sh, or copy profiles/$name.conf there)"
         return 1
@@ -425,7 +424,7 @@ pmm_state_keys() {
 # ---------------------------------------------------------------- apply / restore
 
 # Outcome codes of pmm_apply_key / pmm_restore_key.
-PMM_RC_CHANGED=0 PMM_RC_FAILED=1 PMM_RC_UNCHANGED=3 PMM_RC_SKIPPED=4
+PMM_RC_CHANGED=0 PMM_RC_UNCHANGED=3 PMM_RC_SKIPPED=4
 
 # pmm_count_rc RC ARRAY_NAME -> adds one to changed/unchanged/failed/skipped;
 # any code other than the PMM_RC_* ones (a signal, 127, ...) counts as failed.
@@ -602,7 +601,7 @@ pmm_forget_unchanged() {
 # exits with the outcome code, so module calls must not exit it: get, validate
 # and available run in $(...), set via pmm_mod_set.
 # Returns a PMM_RC_* code: changed (or would change), unchanged, skipped
-# (module, or this key's device, unavailable) or failed.
+# (module, or this key's device, unavailable) or failed (1).
 pmm_apply_key() {
     local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after new_slot
     mod="$(pmm_key_mod "$key")" || return 1
@@ -673,7 +672,7 @@ pmm_apply_key() {
 # saved.conf key (KEY or KEY@DEVICE, see pmm_saved_slot), then forgets it.
 # Failures keep the saved value so restore can be retried. Returns a PMM_RC_*
 # code: changed (restored), unchanged (already the saved value), skipped
-# (nothing saved) or failed.
+# (nothing saved) or failed (1).
 pmm_restore_key() {
     local slot="$1" dry="$2" key mod msg saved cur after applied
     key="$(pmm_slot_key "$slot")"
