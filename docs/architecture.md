@@ -8,7 +8,6 @@ How pmm works inside, and how to add a setting. For what each setting does, see 
 bin/pmm                  the command: parses arguments, runs status, apply, restore, config, daemon, log
 lib/core.sh              paths, config parsing, logging, AC detection, locks, saved state, the per-key flow
 lib/modules/<name>.sh    one file per group of settings
-lib/migrate.sh           turns v1 configs into v2 ones, used only by install.sh
 profiles/                the shipped ac.conf, battery.conf and pmm.conf
 autostart/pmm.desktop    the login entry that starts `pmm daemon`
 install.sh uninstall.sh

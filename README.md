@@ -56,8 +56,6 @@ The installer lists what it will do and asks before it changes anything. It:
 - creates `~/.config/power-mode-manager/` with `ac.conf`, `battery.conf` and `pmm.conf`, unless that folder already exists
 - adds `~/.config/autostart/pmm.desktop`, which starts `pmm daemon` at login
 
-If you used the old v1 scripts, the installer builds the new config from `~/.config/plugged_mode.conf` and `~/.config/battery_mode.conf`. It reads them as text and never runs them. It offers to remove the old autostart entry and the `~/bin/power_mode_manager/` folder, one at a time.
-
 `~/.local/bin` must be on your `PATH`. Then:
 
 ```bash

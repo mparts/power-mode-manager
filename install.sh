@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Power Mode Manager installer. User-level only: writes under your home folder.
 # Run it from the repo: bash install.sh
-# Paths are listed in README.md (Files). v1 configs are migrated by lib/migrate.sh.
+# Paths are listed in README.md (Files).
 set -uo pipefail
 
 SRC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
@@ -13,14 +13,6 @@ CONF_DIR="$CONFIG_HOME/power-mode-manager"
 LINK="$HOME/.local/bin/pmm"
 AUTOSTART="$CONFIG_HOME/autostart/pmm.desktop"
 
-# v1 wrote to these fixed paths, whatever XDG_CONFIG_HOME says.
-V1_CONF_DIR="$HOME/.config"
-V1_ARTEFACTS=(
-    "$HOME/.config/autostart/power_mode_manager.desktop"
-    "$HOME/.config/autostart/Power Mode Management.desktop.disabled"
-    "$HOME/bin/power_mode_manager"
-)
-
 ask() {
     local answer
     read -rp "$1 [y/N] " answer || return 1
@@ -29,7 +21,7 @@ ask() {
 
 die() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 
-for f in bin/pmm lib/core.sh lib/migrate.sh autostart/pmm.desktop profiles/ac.conf profiles/battery.conf profiles/pmm.conf; do
+for f in bin/pmm lib/core.sh autostart/pmm.desktop profiles/ac.conf profiles/battery.conf profiles/pmm.conf; do
     [[ -f "$SRC/$f" ]] || die "$SRC/$f is missing. Run install.sh from the power-mode-manager repo."
 done
 # readlink -m: a symlinked ~/.local/share must not hide that the repo is the install folder.
@@ -40,8 +32,6 @@ fi
 
 if [[ -d "$CONF_DIR" ]]; then
     conf_plan="keep as it is"
-elif [[ -f "$V1_CONF_DIR/plugged_mode.conf" || -f "$V1_CONF_DIR/battery_mode.conf" ]]; then
-    conf_plan="create from your v1 configs in $V1_CONF_DIR"
 else
     conf_plan="create from the shipped profiles"
 fi
@@ -57,7 +47,6 @@ fi
 echo "  link the command     $LINK"
 echo "  config folder        $CONF_DIR ($conf_plan)"
 echo "  autostart entry      $AUTOSTART"
-echo "Old v1 files found are listed afterwards, and each is removed only if you agree."
 echo
 ask "Continue?" || { echo "Nothing changed."; exit 0; }
 echo
@@ -87,49 +76,25 @@ mkdir -p "$(dirname "$LINK")" || die "cannot create $(dirname "$LINK")"
 ln -sfn "$CODE_DIR/bin/pmm" "$LINK" || die "cannot create $LINK"
 echo "Linked $LINK"
 
-# Config: never written over. pmm_migrate prints what it does.
-# shellcheck source=lib/migrate.sh
-source "$SRC/lib/migrate.sh"
-pmm_migrate "$V1_CONF_DIR" "$SRC/profiles" "$CONF_DIR"
-case $? in
-    0|1) ;;
-    2)
-        # Built next to it and moved in whole, so a failed copy leaves no half folder.
-        mkdir -p "$(dirname "$CONF_DIR")" || die "cannot create $(dirname "$CONF_DIR")"
-        ctmp=$(mktemp -d "$(dirname "$CONF_DIR")/.pmm-config.XXXXXX") || die "cannot write next to $CONF_DIR"
-        if ! cp "$SRC"/profiles/{ac,battery,pmm}.conf "$ctmp/" || ! mv -T "$ctmp" "$CONF_DIR"; then
-            rm -rf "$ctmp"
-            die "cannot copy the profiles to $CONF_DIR"
-        fi
-        echo "Copied the shipped profiles to $CONF_DIR"
-        ;;
-    *) die "could not write the config to $CONF_DIR" ;;
-esac
+# Config: never written over. Built next to it and moved in whole, so a failed
+# copy leaves no half folder.
+if [[ -d "$CONF_DIR" ]]; then
+    echo "Kept your config in $CONF_DIR"
+else
+    mkdir -p "$(dirname "$CONF_DIR")" || die "cannot create $(dirname "$CONF_DIR")"
+    ctmp=$(mktemp -d "$(dirname "$CONF_DIR")/.pmm-config.XXXXXX") || die "cannot write next to $CONF_DIR"
+    if ! cp "$SRC"/profiles/{ac,battery,pmm}.conf "$ctmp/" || ! mv -T "$ctmp" "$CONF_DIR"; then
+        rm -rf "$ctmp"
+        die "cannot copy the profiles to $CONF_DIR"
+    fi
+    echo "Copied the shipped profiles to $CONF_DIR"
+fi
 
 mkdir -p "$(dirname "$AUTOSTART")" || die "cannot create $(dirname "$AUTOSTART")"
 desktop=$(<"$SRC/autostart/pmm.desktop")
 printf '%s\n' "${desktop//@PMM@/$LINK}" > "$AUTOSTART" || die "cannot write $AUTOSTART"
 echo "Wrote $AUTOSTART"
 
-# Old v1 files: each shown and removed only on a yes.
-for old in "${V1_ARTEFACTS[@]}"; do
-    [[ -e "$old" ]] || continue
-    echo
-    echo "Old v1 file: $old"
-    if [[ -d "$old" ]]; then
-        find "$old" -mindepth 1 -maxdepth 1 -printf '  %f\n'
-    fi
-    if ask "Remove it?"; then
-        rm -rf -- "$old" && echo "Removed $old"
-    else
-        echo "Kept $old"
-    fi
-done
-
-echo
-for f in "$V1_CONF_DIR/plugged_mode.conf" "$V1_CONF_DIR/battery_mode.conf" "$HOME/.local/share/power_modes"; do
-    [[ -e "$f" ]] && echo "Kept (v1, no longer used): $f"
-done
 
 echo
 echo "Done. Next:"
