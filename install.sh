@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Power Mode Manager installer. User-level only: writes under your home folder.
 # Run it from the repo: bash install.sh
-# Paths follow design §4. v1 configs are migrated as in design §12.
+# Paths are listed in README.md (Files). v1 configs are migrated by lib/migrate.sh.
 set -uo pipefail
 
 SRC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"

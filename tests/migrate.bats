@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# v1 config migration (design §12): lib/migrate.sh, used by install.sh.
+# v1 config migration: lib/migrate.sh, used by install.sh.
 
 load test_helper
 

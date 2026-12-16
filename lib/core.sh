@@ -69,7 +69,7 @@ pmm_conf_parse() {
     return "$rc"
 }
 
-# Global options with their defaults (design §7).
+# Global options with their defaults, see docs/configuration.md.
 declare -gA PMM_CFG=(
     [notify]=yes
     [sound]=/usr/share/sounds/freedesktop/stereo/complete.oga
@@ -315,7 +315,7 @@ pmm_run() {
 
 # ---------------------------------------------------------------- modules
 
-# Application order (design §8). Modules not listed here run afterwards
+# Application order. Modules not listed here run afterwards
 # in name order.
 PMM_MODULE_ORDER=(power_profile display backlight bluetooth kbd_backlight services audio)
 PMM_MODULES=()
@@ -453,7 +453,7 @@ pmm_summary() {
 }
 
 # pmm_announce PROFILE SUMMARY -> desktop notification and sound after a
-# switch, per pmm.conf `notify` and `sound` (design §8). Never fails: each
+# switch, per pmm.conf `notify` and `sound`. Never fails: each
 # problem is a WARN in the log. Bounded by `timeout 5`, so a stuck D-Bus or
 # sound server can't stall apply.
 pmm_announce() {
@@ -594,7 +594,8 @@ pmm_forget_unchanged() {
         pmm_log WARN "$1" "$2: cannot drop the original saved for an unchanged setting"
 }
 
-# pmm_apply_key KEY VALUE DRY_RUN [OPTS] -> runs design §8's flow for one key.
+# pmm_apply_key KEY VALUE DRY_RUN [OPTS] -> runs the flow for one key, as in
+# docs/architecture.md ("Applying one setting").
 # OPTS is the module's options verdict: check (default: check them here), ok
 # (already checked) or bad (already reported: the key is not applied).
 # Run it in a subshell: a failing module can't affect the others. That subshell

@@ -19,7 +19,7 @@ lint: check-root-free
 		echo "shellcheck: no files yet"; \
 	fi
 
-# Safety rule: pmm is user-level only (design §9.1).
+# Safety rule: pmm is user-level only, see docs/architecture.md.
 check-root-free:
 	@hits=$$(grep -rnE '\b(sudo|pkexec|doas)\b|\bsu ' $(LINT_DIRS) $(LINT_ROOT) 2>/dev/null); \
 	if [ -n "$$hits" ]; then \

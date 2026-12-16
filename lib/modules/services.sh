@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
-# Module services: service.<unit> = running|stopped via systemctl --user
-# (design §8). User units only: a unit the user manager doesn't know (a system
-# unit) is rejected by validate, so nothing here ever needs root.
+# Module services: service.<unit> = running|stopped via systemctl --user.
+# User units only: a unit the user manager doesn't know (a system unit) is
+# rejected by validate, so nothing here ever needs root.
 
 PMM_KEYS_services=('service.*')
 

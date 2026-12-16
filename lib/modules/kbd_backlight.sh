@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
-# Module kbd_backlight: keyboard backlight level 0..max (design §8).
+# Module kbd_backlight: keyboard backlight level 0..max.
 # Prefers UPower over D-Bus (no file permissions needed); falls back to
 # /sys/class/leds/*kbd_backlight only when its brightness file is writable
 # by this user. Never needs root.

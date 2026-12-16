@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
-# Module bluetooth: on/off via rfkill (design §8). No root needed: /dev/rfkill
+# Module bluetooth: on/off via rfkill. No root needed: /dev/rfkill
 # is writable by the active session.
 
 PMM_KEYS_bluetooth=(bluetooth)

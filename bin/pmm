@@ -292,7 +292,7 @@ cmd_log() {
 }
 
 # pmm daemon -> applies the profile for the current AC state, then again
-# on each plug/unplug (design §6): udev power_supply events with a debounce,
+# on each plug/unplug: udev power_supply events with a debounce,
 # plus a re-check every poll_interval seconds, which is all that's left when
 # udevadm is missing or its monitor stops. One daemon at a time (a second
 # one exits 0); TERM, INT and HUP stop it.

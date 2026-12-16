@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Migration of v1 configs (design §12): turns ~/.config/{plugged,battery}_mode.conf
+# Migration of v1 configs: turns ~/.config/{plugged,battery}_mode.conf
 # into ac.conf, battery.conf and pmm.conf. Sourced by install.sh.
 # The old files are read by matching KEY=value lines, never sourced or eval'd.
 

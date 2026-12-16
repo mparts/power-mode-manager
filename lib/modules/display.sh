@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_*/PMM_OPTS_* are read by core
-# Module display: refresh rate of one output via xrandr (design §8).
+# Module display: refresh rate of one output via xrandr.
 # Values are RATE@OUTPUT with RATE exactly as xrandr prints it, e.g. 165.00@DP-2.
 # Option `display` (internal, primary or an output name) picks the output.
 

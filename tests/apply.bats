@@ -41,7 +41,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [ "$(stub_get power_profile)" = balanced ]
 }
 
-# ---- apply flow (design §8)
+# ---- apply flow
 
 @test "apply: sets, verifies, saves original and records last-applied" {
     run pmm apply --profile battery

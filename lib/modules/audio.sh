@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
 # Module audio (opt-in): output volume 0-100 % and mic mute on the default
-# sink/source (design §8). Prefers wpctl (PipeWire); falls back to pactl
+# sink/source. Prefers wpctl (PipeWire); falls back to pactl
 # (PulseAudio, or pipewire-pulse). Never boosts above 100 %.
 # Values are VALUE@NODE_NAME (e.g. 35@alsa_output.pci-0000_65_00.6.analog-stereo),
 # like display's RATE@OUTPUT, so restore goes back to the device the value

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
-# Module backlight (opt-in): real panel backlight in percent, 5-100 (design §8).
+# Module backlight (opt-in): real panel backlight in percent, 5-100.
 # Prefers Cinnamon's power daemon over D-Bus (what the brightness keys use, so
 # the OSD and slider stay in sync); falls back to the xrandr `Backlight`
 # output property. Never touches colour gamma.

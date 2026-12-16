@@ -1,4 +1,4 @@
-# Shared bats setup: keep every test away from the real system (design §9.7).
+# Shared bats setup: keep every test away from the real system.
 # Load with `load test_helper` and call `pmm_test_setup` from setup().
 
 PMM_REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
