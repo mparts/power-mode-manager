@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Power Mode Manager uninstaller. User-level only: removes what install.sh put
+# under your home folder. Every path is listed before anything is removed.
+# Run it from the repo: bash uninstall.sh
+# Paths follow design §4.
+set -uo pipefail
+
+SRC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+CODE_DIR="$DATA_HOME/power-mode-manager"
+CONF_DIR="$CONFIG_HOME/power-mode-manager"
+STATE_DIR="$STATE_HOME/power-mode-manager"
+LINK="$HOME/.local/bin/pmm"
+AUTOSTART="$CONFIG_HOME/autostart/pmm.desktop"
+if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    LOCK="$XDG_RUNTIME_DIR/pmm.lock"
+else
+    LOCK="/tmp/pmm-$UID.lock"
+fi
+DAEMON_LOCK="${LOCK%.lock}-daemon.lock"
+
+ask() {
+    local answer
+    read -rp "$1 [y/N] " answer || return 1
+    [[ "$answer" =~ ^[Yy]$ ]]
+}
+
+die() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+
+# readlink -m: a symlinked ~/.local/share must not hide that the repo is the install folder.
+[[ "$SRC" != "$(readlink -m "$CODE_DIR")" ]] || die "the repo is the install folder $CODE_DIR. It will not be removed."
+[[ ! -e "$CODE_DIR/.git" ]] || die "$CODE_DIR is a git checkout, not an install. It will not be removed."
+
+# A running daemon holds its lock. It would re-apply settings after the restore below.
+if [[ -e "$DAEMON_LOCK" ]] && ! flock -n "$DAEMON_LOCK" true; then
+    die "pmm daemon is running. Stop it with: pkill -f 'bin/pmm daemon'  Then run uninstall.sh again."
+fi
+
+echo "Power Mode Manager uninstaller"
+echo
+
+# Saved originals: without a restore, those settings stay at pmm's values.
+if [[ -f "$STATE_DIR/saved.conf" ]] && grep -q '^[^#[:space:]]' "$STATE_DIR/saved.conf"; then
+    echo "pmm still holds the original values of these settings:"
+    grep '^[^#[:space:]]' "$STATE_DIR/saved.conf" | sed 's/^/  /'
+    [[ -x "$CODE_DIR/bin/pmm" ]] || die "$CODE_DIR/bin/pmm is missing, so they cannot be restored. Nothing was removed."
+    ask "Put them back with 'pmm restore' first?" || { echo "Nothing removed."; exit 0; }
+    "$CODE_DIR/bin/pmm" restore || die "pmm restore failed. Nothing was removed."
+    echo
+fi
+
+remove=()
+for p in "$CODE_DIR" "$AUTOSTART" "$LOCK" "$DAEMON_LOCK"; do
+    [[ -e "$p" ]] && remove+=("$p")
+done
+# Only our link: a pmm command from somewhere else is left alone.
+if [[ -L "$LINK" && "$(readlink -m "$LINK")" == "$(readlink -m "$CODE_DIR/bin/pmm")" ]]; then
+    remove+=("$LINK")
+elif [[ -e "$LINK" || -L "$LINK" ]]; then
+    echo "Kept $LINK: it does not point to $CODE_DIR/bin/pmm, so it is not from install.sh."
+fi
+
+if (( ${#remove[@]} )); then
+    echo "This will remove:"
+    printf '  %s\n' "${remove[@]}"
+    echo
+    if ask "Continue?"; then
+        for p in "${remove[@]}"; do
+            rm -rf -- "$p" && echo "Removed $p"
+        done
+    else
+        echo "Kept them."
+    fi
+else
+    echo "pmm is not installed: no code, link, autostart entry or lock files found."
+fi
+
+# Your own files: each asked separately, kept by default.
+for d in "$CONF_DIR" "$STATE_DIR"; do
+    [[ -d "$d" ]] || continue
+    echo
+    if [[ "$d" == "$CONF_DIR" ]]; then
+        echo "Your config: $d"
+    else
+        echo "Log and saved values: $d"
+    fi
+    find "$d" -mindepth 1 -maxdepth 1 -printf '  %f\n'
+    if ask "Remove it?"; then
+        rm -rf -- "$d" && echo "Removed $d"
+    else
+        echo "Kept $d"
+    fi
+done
+
+echo
+echo "Done."

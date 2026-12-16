@@ -1,14 +1,14 @@
 # Power Mode Manager: developer targets.
-# install/uninstall arrive with the installer step.
+# install and uninstall run install.sh and uninstall.sh, which ask before changing anything.
 
 SHELL := /bin/bash
 
 # Shell sources to lint. The v1 scripts at the repo root are not linted (being removed).
 LINT_DIRS  := bin lib
-LINT_ROOT  := install.sh
+LINT_ROOT  := install.sh uninstall.sh
 LINT_FILES  = $(shell find $(LINT_DIRS) -type f 2>/dev/null) $(LINT_ROOT) $(wildcard tests/*.bash)
 
-.PHONY: lint test check-root-free
+.PHONY: lint test check-root-free install uninstall
 
 lint: check-root-free
 	@command -v shellcheck >/dev/null || { echo "shellcheck not found: install it (apt install shellcheck)"; exit 1; }
@@ -30,3 +30,9 @@ check-root-free:
 test:
 	@command -v bats >/dev/null || { echo "bats not found: install it (apt install bats)"; exit 1; }
 	bats tests/
+
+install:
+	bash install.sh
+
+uninstall:
+	bash uninstall.sh

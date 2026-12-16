@@ -67,6 +67,8 @@ Then **log out and back in** (or reboot) for the autostart entry to take effect.
 
 See [install.sh](install.sh) for exactly what it does before running it.
 
+To remove it, run `bash uninstall.sh`. It lists every path and asks before removing anything. Your config and log are kept unless you say otherwise.
+
 ---
 
 ## Configuration
