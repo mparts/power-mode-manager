@@ -60,8 +60,6 @@ cmd_status() {
     status_settings
 }
 
-# Per-setting table: current, wanted (by the profile that applies now),
-# saved original, and `drifted` if changed by hand since pmm applied it.
 status_settings() {
     local key mod cur want saved applied flag slot
     local -a keys=()
@@ -93,7 +91,6 @@ status_settings() {
             cur="unavailable"
         fi
         want="${PMM_PROFILE[$key]:--}"
-        # One original per device: list them all.
         saved=""
         while IFS= read -r slot; do
             saved+="${saved:+ }$(pmm_state_get "$PMM_SAVED_FILE" "$slot")"
@@ -179,8 +176,7 @@ cmd_restore() {
         esac
         shift
     done
-    # Each key's originals, one per device; a key with none is kept so
-    # pmm_restore_key says "nothing saved".
+    # A key with no original stays, so pmm_restore_key says "nothing saved".
     if (( ${#keys[@]} )); then
         for key in "${keys[@]}"; do
             mapfile -t key_slots < <(pmm_saved_slots "$key")
@@ -219,10 +215,7 @@ cmd_restore() {
     (( ${count[failed]:-0} == 0 ))
 }
 
-# pmm config check -> checks pmm.conf (loaded by main; $1 = 1 if it had
-# errors) and both profiles with each module's validate. Unknown keys are
-# problems; a module that isn't available here is reported, not counted.
-# Exit 0 if no problems, 2 otherwise. Changes nothing.
+# $1 is 1 when main found errors in pmm.conf.
 cmd_config() {
     local cfg_bad="$1" name key mod msg problems=0 file_problems
     shift
@@ -273,9 +266,6 @@ cmd_config() {
     (( problems == 0 )) || return 2
 }
 
-# pmm log [-f] -> prints pmm.log.1 then pmm.log (all history, oldest first);
-# -f follows the log from its last 20 lines, through rotation, and waits for
-# it if there is none yet. No log is not an error.
 cmd_log() {
     local f="$PMM_LOG_FILE"
     case "$*" in
@@ -291,11 +281,7 @@ cmd_log() {
     [[ ! -f "$f" ]] || cat -- "$f"
 }
 
-# pmm daemon -> applies the profile for the current AC state, then again
-# on each plug/unplug: udev power_supply events with a debounce,
-# plus a re-check every poll_interval seconds, which is all that's left when
-# udevadm is missing or its monitor stops. One daemon at a time (a second
-# one exits 0); TERM, INT and HUP stop it.
+# How it works: docs/architecture.md ("The daemon").
 cmd_daemon() {
     local line rc
     if (( $# )); then
@@ -349,7 +335,7 @@ daemon_sleep() {
     DAEMON_SLEEP_PID=""
 }
 
-# Before the first apply only: wait up to 10 s for the X display.
+# At login the X display may not be up yet.
 daemon_wait_x() {
     local i
     pmm_have xrandr || return 0
@@ -360,9 +346,9 @@ daemon_wait_x() {
     pmm_log WARN daemon "xrandr --query still fails after 10 s: applying anyway"
 }
 
-# Applies until the profile last applied matches the AC state, re-reading
-# the state after each apply (it may change during one). A failed apply
-# still counts as applied: it's retried on the next AC change, not every poll.
+# The AC state may change during an apply, so it is read again after each one.
+# A failed apply still counts as applied: it's retried on the next AC change,
+# not every poll.
 daemon_reconcile() {
     local rc
     while :; do
@@ -384,7 +370,6 @@ daemon_reconcile() {
     done
 }
 
-# Starts `udevadm monitor` as a coprocess; without udevadm, polling only.
 daemon_monitor_start() {
     if ! pmm_have udevadm; then
         pmm_log WARN daemon "udevadm not found: polling every ${PMM_CFG[poll_interval]} s"
@@ -407,7 +392,6 @@ daemon_monitor_start() {
     fi
 }
 
-# The monitor's output ended: log once, then poll.
 daemon_monitor_lost() {
     [[ -z "$DAEMON_MON_PID" ]] || wait "$DAEMON_MON_PID" 2>/dev/null
     [[ -z "$DAEMON_MON_FD" ]] || exec {DAEMON_MON_FD}<&-
@@ -416,7 +400,6 @@ daemon_monitor_lost() {
     pmm_log WARN daemon "udev monitor stopped: polling every ${PMM_CFG[poll_interval]} s"
 }
 
-# After an event: wait out the debounce, then drop the events queued meanwhile.
 daemon_debounce() {
     local line
     daemon_sleep "${PMM_CFG[debounce]}"

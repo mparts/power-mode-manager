@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
 # Module kbd_backlight: keyboard backlight level 0..max.
-# Prefers UPower over D-Bus (no file permissions needed); falls back to
+# Prefers UPower over D-Bus (no file permissions needed). Falls back to
 # /sys/class/leds/*kbd_backlight only when its brightness file is writable
 # by this user. Never needs root.
 
@@ -11,28 +11,24 @@ _KBD_DEST=org.freedesktop.UPower
 _KBD_PATH=/org/freedesktop/UPower/KbdBacklight
 _KBD_IFACE=org.freedesktop.UPower.KbdBacklight
 
-# _kbd_dbus METHOD [SIG ARGS...] -> busctl call on UPower's KbdBacklight.
 _kbd_dbus() {
     busctl --system --timeout=3 call "$_KBD_DEST" "$_KBD_PATH" "$_KBD_IFACE" "$@"
 }
 
-# _kbd_int REPLY -> prints N from a busctl "i N" reply; 1 if malformed.
 _kbd_int() {
     [[ "$1" =~ ^i\ ([0-9]+)$ ]] || return 1
     printf '%s\n' "${BASH_REMATCH[1]}"
 }
 
-# _kbd_dbus_int METHOD -> prints the integer reply, quietly (for probing).
+# Quiet, because it is used for probing.
 _kbd_dbus_int() {
     local out
     out="$(_kbd_dbus "$1" 2>/dev/null)" || return 1
     _kbd_int "$out"
 }
 
-# _kbd_sysfs_write DIR VAL -> writes the level; errors go to stderr.
 _kbd_sysfs_write() { printf '%s\n' "$2" > "$1/brightness"; }
 
-# Prints the first writable sysfs kbd_backlight LED directory; 1 if none.
 _kbd_sysfs_dir() {
     local d
     for d in "$PMM_SYSFS"/class/leds/*kbd_backlight; do
@@ -41,7 +37,6 @@ _kbd_sysfs_dir() {
     return 1
 }
 
-# Prints the backend to use: dbus or sysfs; 1 (with a reason) if neither.
 _kbd_backend() {
     if pmm_have busctl && _kbd_dbus_int GetMaxBrightness >/dev/null; then
         echo dbus
@@ -53,7 +48,6 @@ _kbd_backend() {
     fi
 }
 
-# Prints the maximum level for BACKEND.
 _kbd_max() {
     local dir max
     if [[ "$1" == dbus ]]; then

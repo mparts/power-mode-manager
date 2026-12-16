@@ -3,12 +3,10 @@
 # into ac.conf, battery.conf and pmm.conf. Sourced by install.sh.
 # The old files are read by matching KEY=value lines, never sourced or eval'd.
 
-# Old keys that map to something; every other KEY= is listed as dropped.
+# Old keys that map to something. Every other KEY= is listed as dropped.
 _PMM_MIGRATE_MAPPED='^(POWER_PROFILE|REFRESH_RATE|BLUETOOTH_ON|BLUETOOTH_OFF|KBD_BACKLIGHT_LEVEL|SERVICES_TO_STOP|SERVICES_TO_START|SCREEN_BRIGHTNESS|SINK_VOLUME|MIC_MUTE|SOUND|NOTIFY_[A-Z0-9_]*)$'
 
-# _pmm_v1_get FILE KEY -> the value of the last KEY= line, unquoted, without an
-# inline comment. A leading $HOME or ${HOME} is expanded (v1 files used it);
-# nothing else is. Prints nothing (status 1) when KEY isn't set.
+# A leading $HOME or ${HOME} is expanded (v1 files used it). Nothing else is.
 _pmm_v1_get() {
     local line val
     line=$(grep -E "^[[:space:]]*$2=" "$1" | tail -n 1)
@@ -27,8 +25,7 @@ _pmm_v1_get() {
     printf '%s\n' "$val"
 }
 
-# _pmm_v1_array FILE KEY -> the words of KEY=( ... ), one per line, quotes
-# removed. The array may span several lines.
+# The array may span several lines.
 _pmm_v1_array() {
     awk -v key="$2" '
         !open && $0 ~ "^[[:space:]]*" key "=\\(" { open = 1; sub("^[[:space:]]*" key "=\\(", ""); body = "" }
@@ -41,7 +38,6 @@ _pmm_v1_array() {
     ' "$1"
 }
 
-# _pmm_v1_dropped FILE -> old keys with no new equivalent, space separated.
 _pmm_v1_dropped() {
     local k keys=()
     while read -r k; do
@@ -73,7 +69,6 @@ _pmm_set_line() {
     ' "$1" > "$tmp" && mv "$tmp" "$1"
 }
 
-# _pmm_migrate_profile OLD TEMPLATE OUT: writes OUT from TEMPLATE with OLD's values.
 _pmm_migrate_profile() {
     local old="$1" out="$3" v on off svc lines=()
     cp "$2" "$out" || return 1
@@ -102,7 +97,7 @@ _pmm_migrate_profile() {
         0) _pmm_set_line "$out" mic unmute 0 || return 1 ;;
     esac
 
-    # Services replace the example line; bare v1 names are .service units.
+    # Services replace the example line. Bare v1 names are .service units.
     while read -r svc; do
         [[ "$svc" == *.* ]] || svc="$svc.service"
         lines+=("service.$svc = stopped")
@@ -119,15 +114,10 @@ _pmm_migrate_profile() {
     fi
 }
 
-# _pmm_tpl_value FILE KEY -> KEY's value in a template line (active or commented).
 _pmm_tpl_value() {
     sed -nE "s/^(# )?$2 = ([^[:space:]#]+).*/\2/p" "$1" | head -n 1
 }
 
-# pmm_migrate OLD_DIR TEMPLATE_DIR TARGET_DIR
-# Writes TARGET_DIR/{ac,battery,pmm}.conf from OLD_DIR/{plugged,battery}_mode.conf,
-# with the shipped profiles in TEMPLATE_DIR as the base. Prints what it did and
-# the dropped keys.
 # Returns 0 when migrated, 1 when TARGET_DIR exists (nothing written), 2 when
 # there is no v1 config to migrate (nothing written), 3 on a write error.
 pmm_migrate() {
@@ -160,7 +150,7 @@ pmm_migrate() {
         fi
     done
 
-    # pmm.conf: sound from plugged first, then battery; notify stays yes (v1 always notified).
+    # pmm.conf: sound from plugged first, then battery. notify stays yes (v1 always notified).
     cp "$tpl_dir/pmm.conf" "$tmp/pmm.conf" || { rm -rf "$tmp"; return 3; }
     sound=""
     for name in plugged_mode.conf battery_mode.conf; do

@@ -4,7 +4,6 @@
 
 PMM_KEYS_power_profile=(power_profile)
 
-# Prints the profiles the daemon offers, one per line.
 _power_profile_list() {
     local line re='^[*[:space:]][[:space:]]([a-z][a-z-]*):$'
     pmm_run power_profile powerprofilesctl list | while IFS= read -r line; do

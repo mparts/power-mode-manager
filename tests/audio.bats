@@ -51,8 +51,8 @@ log() { cat "$XDG_STATE_HOME/power-mode-manager/pmm.log"; }
     [ "$(stub_get mic_mute.source_a)" = yes ]
 }
 
-# The bug from #15: a default-device change (e.g. a Bluetooth headset)
-# between apply and restore must not send the old value to the new device.
+# A default-device change (a Bluetooth headset, say) between apply and
+# restore must not send the old value to the new device.
 restore_after_default_change() {
     write_profile battery 'volume = 35'
     run pmm apply --profile battery
@@ -81,8 +81,8 @@ restore_after_default_change() {
     restore_after_default_change
 }
 
-# #16: each sink keeps its own original, also when a second apply after a
-# default change hits another sink.
+# Each sink keeps its own original, also when a second apply after a default
+# change hits another sink.
 @test "audio: apply on two sinks, restore puts both back" {
     write_profile battery 'volume = 35'
     run pmm apply --profile battery
@@ -139,7 +139,7 @@ restore_after_default_change() {
     [ "$(stub_get volume.sink_a)" = 20 ]
 }
 
-# #17: no mic skips just mic; volume still applies; a bad value is still
+# No mic skips just mic, volume still applies, and a bad value is still
 # reported, not hidden by the skip.
 no_source_skips_mic() {
     export PMM_STUB_NO_SOURCE=1

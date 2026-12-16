@@ -11,8 +11,6 @@ setup() {
 
 pmm() { "$PMM_REPO/bin/pmm" "$@"; }
 
-# ---- dry run
-
 @test "apply --dry-run: plans both profiles and changes nothing" {
     run pmm apply --dry-run --profile battery
     [ "$status" -eq 0 ]
@@ -40,8 +38,6 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [[ "$output" == *"nothing changed"* ]]
     [ "$(stub_get power_profile)" = balanced ]
 }
-
-# ---- apply flow
 
 @test "apply: sets, verifies, saves original and records last-applied" {
     run pmm apply --profile battery
@@ -204,7 +200,7 @@ MOD
     grep -qx 'power_profile = performance' "$(applied_file)"
     run grep -qE '^(alpha|beta) ' "$(applied_file)"
     [ "$status" -ne 0 ]
-    # A failed set leaves no original behind; applied ones keep theirs.
+    # A failed set leaves no original behind, applied ones keep theirs.
     run grep -qE '^(alpha|beta) ' "$(saved_file)"
     [ "$status" -ne 0 ]
     grep -qE '^power_profile = ' "$(saved_file)"
@@ -322,8 +318,6 @@ MOD
     [ "${lines[-1]}" = "battery: 1 changed, 0 unchanged, 0 failed, 1 skipped" ]
 }
 
-# ---- restore
-
 @test "restore: round-trips to the original and forgets it" {
     pmm apply --profile battery
 
@@ -363,8 +357,6 @@ MOD
     [ "$status" -eq 0 ]
     [[ "$output" == *"Nothing saved"* ]]
 }
-
-# ---- status
 
 @test "status: shows current, wanted, saved and drift" {
     fake_supply ACAD type=Mains online=0
@@ -406,8 +398,6 @@ MOD
     [[ "$output" =~ alpha\ +unavailable\ +1 ]]
     [[ "$output" =~ gamma\ +0\ +3 ]]
 }
-
-# ---- notification and sound
 
 @test "apply: a change sends one notification and plays the sound once" {
     local snd="$BATS_TEST_TMPDIR/done.oga"

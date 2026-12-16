@@ -41,11 +41,11 @@ commented() { grep -qE "^# $2 = $3( |$)" "$1"; }
     [ "$(val "$TARGET/pmm.conf" sound)" = /usr/share/sounds/freedesktop/stereo/complete.oga ]
     [ "$(val "$TARGET/pmm.conf" notify)" = yes ]
 
-    # Empty service arrays keep the example line; hints stay.
+    # Empty service arrays keep the example line, hints stay.
     grep -q '^# service.example.service = ' "$TARGET/ac.conf"
     grep -q '^power_profile = performance  *# power-saver, balanced, performance$' "$TARGET/ac.conf"
 
-    # Dropped keys are listed; NOTIFY_* map to notify.
+    # Dropped keys are listed, NOTIFY_* map to notify.
     [[ "$output" == *"dropped (no equivalent): LOG_FILE LOG_WIN_X LOG_WIN_Y LOG_WIN_WIDTH LOG_WIN_HEIGHT GPU_MODE NVIDIA_POWERMIZER_MODE CINNAMON_REDUCE_ANIMATIONS SCREENSAVER_MODE"* ]]
     [[ "$output" != *NOTIFY* ]]
 

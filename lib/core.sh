@@ -1,13 +1,9 @@
 # shellcheck shell=bash
-# Library: globals set here are read by bin/pmm and the modules.
-# shellcheck disable=SC2034
-# Power Mode Manager core: paths, config, logging, AC/battery detection,
-# locking and saved state. Sourced by bin/pmm; sets no shell options itself.
+# shellcheck disable=SC2034  # globals set here are read by bin/pmm and the modules
+# Power Mode Manager core. Sourced by bin/pmm, sets no shell options itself.
 
 PMM_VERSION="2.0.0-dev"
 PMM_NAME="power-mode-manager"
-
-# ---------------------------------------------------------------- paths
 
 pmm_init_paths() {
     PMM_SYSFS="${PMM_SYSFS:-/sys}"
@@ -24,10 +20,7 @@ pmm_init_paths() {
     PMM_DAEMON_LOCK_FILE="${PMM_LOCK_FILE%.lock}-daemon.lock"
 }
 
-# ---------------------------------------------------------------- helpers
-
-# pmm_trim VAR STRING -> sets VAR to STRING without leading or trailing
-# whitespace. Writes a variable, so callers need no $(...) fork.
+# Writes to the named variable, so callers need no $(...) fork.
 pmm_trim() {
     local -n _pmm_trim_out="$1"
     local s="$2"
@@ -39,11 +32,7 @@ pmm_trim() {
 pmm_warn() { printf 'pmm: warning: %s\n' "$*" >&2; }
 pmm_err()  { printf 'pmm: error: %s\n' "$*" >&2; }
 
-# ---------------------------------------------------------------- config
-
-# pmm_conf_parse FILE ARRAY_NAME
-# Parses `key = value` lines into the named associative array. Never sources.
-# Returns 1 (after reporting every bad line as file:line) if any line is invalid.
+# Reads `key = value` lines. Never sources the file.
 pmm_conf_parse() {
     local file="$1" line key val n=0 rc=0
     local -n _pmm_out="$2"
@@ -78,7 +67,6 @@ declare -gA PMM_CFG=(
     [log_max_kb]=256
 )
 
-# pmm_config_validate_global KEY VALUE -> 0 if valid, else 1 with a message
 pmm_config_validate_global() {
     local key="$1" val="$2"
     case "$key" in
@@ -94,8 +82,7 @@ pmm_config_validate_global() {
     return 1
 }
 
-# Loads pmm.conf over the defaults. Unknown keys warn; invalid values fail.
-# Returns 1 on any error (caller exits 2: nothing changed).
+# Returns 1 on any error: the caller exits 2 before anything changes.
 pmm_config_load() {
     local file="$PMM_CONFIG_DIR/pmm.conf" key rc=0
     [[ -f "$file" ]] || return 0
@@ -115,10 +102,6 @@ pmm_config_load() {
     return "$rc"
 }
 
-# ---------------------------------------------------------------- logging
-
-# pmm_log LEVEL MODULE MESSAGE...
-# One line per call in the log; echoed to stdout only when it's a terminal.
 pmm_log() {
     local level="$1" module="$2" line
     shift 2
@@ -131,8 +114,6 @@ pmm_log() {
     return 0
 }
 
-# Over log_max_kb: the older half moves to pmm.log.1 (replacing it),
-# the newer half stays in pmm.log. Called at the start of each apply.
 pmm_log_rotate() {
     local f="$PMM_LOG_FILE" size total half
     [[ -f "$f" ]] || return 0
@@ -149,10 +130,6 @@ pmm_log_rotate() {
         mv -f "$f.tmp" "$f"
 }
 
-# ---------------------------------------------------------------- power supply
-
-# Sets PMM_AC_STATE (ac|battery|none) and PMM_AC_SUPPLY (name or empty).
-# Uses the first supply with type=Mains; no Mains or unreadable -> none.
 pmm_detect_ac() {
     local d type online
     PMM_AC_STATE=none
@@ -173,7 +150,6 @@ pmm_detect_ac() {
     return 0
 }
 
-# Sets PMM_BAT_NAME, PMM_BAT_CAPACITY, PMM_BAT_STATUS (empty if no battery).
 pmm_detect_battery() {
     local d type
     PMM_BAT_NAME=""
@@ -191,9 +167,6 @@ pmm_detect_battery() {
     return 0
 }
 
-# ---------------------------------------------------------------- locking
-
-# pmm_lock [wait|nowait] -> 0 when the lock is held, 1 otherwise.
 pmm_lock() {
     local mode="${1:-wait}"
     mkdir -p "${PMM_LOCK_FILE%/*}" || return 1
@@ -205,8 +178,7 @@ pmm_lock() {
     fi
 }
 
-# pmm_daemon_lock -> 0 when this process is the only daemon, 1 otherwise.
-# Its own file: the daemon runs applies, which take PMM_LOCK_FILE.
+# Its own file, because the daemon's applies take PMM_LOCK_FILE.
 pmm_daemon_lock() {
     mkdir -p "${PMM_DAEMON_LOCK_FILE%/*}" || return 1
     exec {PMM_DAEMON_LOCK_FD}>>"$PMM_DAEMON_LOCK_FILE" || return 1
@@ -221,9 +193,6 @@ pmm_unlock() {
     return 0
 }
 
-# ---------------------------------------------------------------- state files
-
-# pmm_state_get FILE KEY -> prints the value; 1 if absent.
 pmm_state_get() {
     local file="$1" key="$2"
     [[ -f "$file" ]] || return 1
@@ -233,7 +202,6 @@ pmm_state_get() {
     printf '%s\n' "${st[$key]}"
 }
 
-# pmm_state_unset FILE KEY -> removes KEY's line, keeps the rest in order.
 pmm_state_unset() {
     local file="$1" key="$2" line k tmp
     [[ -f "$file" ]] || return 0
@@ -245,7 +213,6 @@ pmm_state_unset() {
     mv -f "$tmp" "$file"
 }
 
-# pmm_state_set FILE KEY VALUE -> replaces any previous value.
 pmm_state_set() {
     local file="$1" key="$2" val="$3"
     [[ -d "${file%/*}" ]] || mkdir -p "${file%/*}" || return 1
@@ -253,10 +220,8 @@ pmm_state_set() {
     printf '%s = %s\n' "$key" "$val" >> "$file"
 }
 
-# pmm_saved_slot KEY VALUE -> the saved.conf key for VALUE: KEY@DEVICE when
-# the value names a device (VALUE@DEVICE, e.g. display and audio), else KEY.
-# So each device keeps its own original. Characters a key can't hold become _
-# (the value keeps the real name).
+# A value that names a device (VALUE@DEVICE) is saved as KEY@DEVICE, so each
+# device keeps its own original.
 pmm_saved_slot() {
     local dev
     if [[ "$2" == *@* ]]; then
@@ -267,11 +232,8 @@ pmm_saved_slot() {
     fi
 }
 
-# pmm_slot_key SLOT -> the setting a saved.conf key belongs to.
 pmm_slot_key() { printf '%s\n' "${1%%@*}"; }
 
-# pmm_saved_slots KEY -> the saved.conf keys holding originals of KEY (KEY and
-# KEY@DEVICE), in file order. KEY may itself be one slot.
 pmm_saved_slots() {
     local k
     while IFS= read -r k; do
@@ -280,10 +242,9 @@ pmm_saved_slots() {
     return 0
 }
 
-# pmm_save_original KEY VALUE -> first write wins per device, until restore
-# unsets it. An original saved under the plain key with the same device
-# (older pmm) counts as that device's. Prints the slot when it saved a new
-# original, nothing when one was already there.
+# First write wins per device, until restore unsets it. An original an older
+# pmm saved under the plain key counts for its device. Prints the slot only
+# when it saved a new original.
 pmm_save_original() {
     local slot k
     slot="$(pmm_saved_slot "$1" "$2")"
@@ -295,14 +256,9 @@ pmm_save_original() {
     printf '%s\n' "$slot"
 }
 
-# ---------------------------------------------------------------- commands
-
-# pmm_have CMD -> 0 if CMD is on PATH.
 pmm_have() { command -v "$1" >/dev/null 2>&1; }
 
-# pmm_run MODULE CMD ARGS... -> runs CMD; on failure logs it with its stderr.
-# stdout passes through (fd 3) so callers can capture it; stderr is captured
-# in a variable, not a temp file.
+# Logs a failure with its stderr. stdout passes through, so callers can capture it.
 pmm_run() {
     local module="$1" err rc
     shift
@@ -313,14 +269,10 @@ pmm_run() {
     return "$rc"
 }
 
-# ---------------------------------------------------------------- modules
-
-# Application order. Modules not listed here run afterwards
-# in name order.
+# Modules not listed here run afterwards, in name order.
 PMM_MODULE_ORDER=(power_profile display backlight bluetooth kbd_backlight services audio)
 PMM_MODULES=()
 
-# Sources lib/modules/*.sh and fills PMM_MODULES in application order.
 # Each module declares PMM_KEYS_<name>=(key or glob pattern...).
 pmm_modules_load() {
     local dir="${PMM_MODULES_DIR:-$PMM_ROOT/lib/modules}" f name
@@ -341,7 +293,6 @@ pmm_modules_load() {
     done < <(printf '%s\n' "${!found[@]}" | sort)
 }
 
-# pmm_key_module KEY -> prints the module that owns KEY; 1 if none.
 pmm_key_module() {
     local key="$1" mod pat keys
     for mod in "${PMM_MODULES[@]}"; do
@@ -357,9 +308,8 @@ pmm_key_module() {
     return 1
 }
 
-# pmm_option_module KEY -> prints the module that declares KEY in
-# PMM_OPTS_<module> (a config-only option it reads itself, never applied,
-# saved or restored); 1 if none.
+# Options (PMM_OPTS_<module>) are config only: the module reads them itself,
+# pmm never applies, saves or restores them.
 pmm_option_module() {
     local key="$1" mod opts o
     for mod in "${PMM_MODULES[@]}"; do
@@ -371,11 +321,8 @@ pmm_option_module() {
     return 1
 }
 
-# pmm_key_is_option KEY -> 0 if KEY is a module option.
 pmm_key_is_option() { pmm_option_module "$1" >/dev/null; }
 
-# pmm_keys_ordered KEY... -> prints the settings to apply, in application
-# order (module order, then name); skips options, warns about unknown keys.
 pmm_keys_ordered() {
     local key mod
     local -A by_mod=()
@@ -393,12 +340,8 @@ pmm_keys_ordered() {
     return 0
 }
 
-# ---------------------------------------------------------------- profiles
-
 declare -gA PMM_PROFILE=()
 
-# pmm_profile_load NAME -> fills PMM_PROFILE from <config>/<NAME>.conf.
-# Returns 1 (config error: nothing should change) if missing or malformed.
 pmm_profile_load() {
     local name="$1" file="$PMM_CONFIG_DIR/$1.conf"
     PMM_PROFILE=()
@@ -409,7 +352,6 @@ pmm_profile_load() {
     pmm_conf_parse "$file" PMM_PROFILE
 }
 
-# pmm_state_keys FILE -> prints the keys of a state file in file order.
 pmm_state_keys() {
     local file="$1" line k
     [[ -f "$file" ]] || return 0
@@ -421,13 +363,9 @@ pmm_state_keys() {
     return 0
 }
 
-# ---------------------------------------------------------------- apply / restore
-
-# Outcome codes of pmm_apply_key / pmm_restore_key.
+# Outcome codes of pmm_apply_key and pmm_restore_key. Failed is 1.
 PMM_RC_CHANGED=0 PMM_RC_UNCHANGED=3 PMM_RC_SKIPPED=4
 
-# pmm_count_rc RC ARRAY_NAME -> adds one to changed/unchanged/failed/skipped;
-# any code other than the PMM_RC_* ones (a signal, 127, ...) counts as failed.
 pmm_count_rc() {
     local -n _pmm_cnt="$2"
     local k
@@ -440,8 +378,6 @@ pmm_count_rc() {
     _pmm_cnt["$k"]=$(( ${_pmm_cnt["$k"]:-0} + 1 ))
 }
 
-# pmm_summary LABEL CHANGED_WORD ARRAY_NAME -> one summary line on stdout,
-# e.g. `ac: 1 changed, 0 unchanged, 1 failed` (`, N skipped` only if N > 0).
 pmm_summary() {
     local label="$1" word="$2"
     local -n _pmm_sum="$3"
@@ -451,10 +387,8 @@ pmm_summary() {
     printf '\n'
 }
 
-# pmm_announce PROFILE SUMMARY -> desktop notification and sound after a
-# switch, per pmm.conf `notify` and `sound`. Never fails: each
-# problem is a WARN in the log. Bounded by `timeout 5`, so a stuck D-Bus or
-# sound server can't stall apply.
+# Never fails, problems are WARNs in the log. `timeout 5` keeps a stuck D-Bus
+# or sound server from stalling apply.
 pmm_announce() {
     local profile="$1" summary="$2" icon=battery snd="${PMM_CFG[sound]}"
     [[ "$profile" == ac ]] && icon=ac-adapter
@@ -477,8 +411,6 @@ pmm_announce() {
     return 0
 }
 
-# pmm_check_options MODULE DRY_RUN -> validates each option of MODULE that
-# the profile sets, with the module's validate; errors name the option.
 pmm_check_options() {
     local mod="$1" dry="$2" opts o msg rc=0
     opts="PMM_OPTS_${mod}[@]"
@@ -495,13 +427,9 @@ pmm_check_options() {
     return "$rc"
 }
 
-# Per-apply cache, filled by pmm_resolve_keys in the parent shell so the
-# per-key subshells inherit it: key to module, and module to availability
-# ("yes" or "no:<reason>").
+# Per-apply cache, filled in the parent shell so the per-key subshells inherit it.
 declare -gA PMM_KEY_MOD=() PMM_MOD_AVAIL=()
 
-# pmm_resolve_keys KEY... -> fills PMM_KEY_MOD and PMM_MOD_AVAIL, running each
-# module's available check once.
 pmm_resolve_keys() {
     local key mod msg
     PMM_KEY_MOD=() PMM_MOD_AVAIL=()
@@ -518,8 +446,6 @@ pmm_resolve_keys() {
     return 0
 }
 
-# pmm_mod_available MOD -> 0 if MOD is available, else 1 with the reason on
-# stdout. Reads PMM_MOD_AVAIL, or asks the module when it isn't cached.
 pmm_mod_available() {
     case "${PMM_MOD_AVAIL[$1]:-}" in
         yes) return 0 ;;
@@ -528,7 +454,6 @@ pmm_mod_available() {
     "mod_${1}_available"
 }
 
-# pmm_key_mod KEY -> prints KEY's module from PMM_KEY_MOD, or looks it up.
 pmm_key_mod() {
     if [[ -n "${PMM_KEY_MOD[$1]:-}" ]]; then
         printf '%s\n' "${PMM_KEY_MOD[$1]}"
@@ -537,8 +462,6 @@ pmm_key_mod() {
     fi
 }
 
-# pmm_options_verdicts DRY_RUN ARRAY_NAME KEY... -> checks the options of
-# each module owning one of KEYs once, and sets ARRAY_NAME[KEY] to ok or bad.
 # Unavailable modules get no verdict: their keys are skipped later anyway.
 pmm_options_verdicts() {
     local dry="$1" key mod
@@ -561,15 +484,12 @@ pmm_options_verdicts() {
     return 0
 }
 
-# pmm_key_available MOD KEY -> 0 unless the module's optional
-# mod_<m>_key_available hook says this key's device is missing (reason on
-# stdout).
+# Optional module hook: is this key's device there (a mic, say)?
 pmm_key_available() {
     declare -F "mod_${1}_key_available" >/dev/null || return 0
     "mod_${1}_key_available" "$2"
 }
 
-# pmm_skip_key KEY MOD DRY MSG -> reports a skipped key (dry run: printed).
 pmm_skip_key() {
     if [[ "$3" == 1 ]]; then
         printf '%s: skipped (%s)\n' "$1" "$4"
@@ -578,30 +498,20 @@ pmm_skip_key() {
     fi
 }
 
-# pmm_mod_set MOD KEY VALUE -> runs the module's set in its own subshell, so a
-# module that calls exit (even with an outcome code such as 3) only fails this
-# call; returns set's status.
+# Own subshell: a module that calls exit only fails this call.
 pmm_mod_set() { ( "mod_${1}_set" "$2" "$3" ); }
 
-# pmm_forget_unchanged MOD KEY SLOT CUR NOW -> after a failed apply, forgets
-# the original saved just now (SLOT, empty if one was already there) when the
-# device still reads CUR: pmm changed nothing, so a later restore must not
-# overwrite a hand change. If the device did change, the original stays.
+# After a failed apply that left the device as it was, forget the original
+# saved just now: a later restore must not overwrite a hand change.
 pmm_forget_unchanged() {
     [[ -n "$3" && "$5" == "$4" ]] || return 0
     pmm_state_unset "$PMM_SAVED_FILE" "$3" ||
         pmm_log WARN "$1" "$2: cannot drop the original saved for an unchanged setting"
 }
 
-# pmm_apply_key KEY VALUE DRY_RUN [OPTS] -> runs the flow for one key, as in
-# docs/architecture.md ("Applying one setting").
-# OPTS is the module's options verdict: check (default: check them here), ok
-# (already checked) or bad (already reported: the key is not applied).
-# Run it in a subshell: a failing module can't affect the others. That subshell
-# exits with the outcome code, so module calls must not exit it: get, validate
-# and available run in $(...), set via pmm_mod_set.
-# Returns a PMM_RC_* code: changed (or would change), unchanged, skipped
-# (module, or this key's device, unavailable) or failed (1).
+# Flow: docs/architecture.md ("Applying one setting"). Run it in a subshell,
+# which exits with the outcome code. So module calls must not exit it: get,
+# validate and available run in $(...), set through pmm_mod_set.
 pmm_apply_key() {
     local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after new_slot
     mod="$(pmm_key_mod "$key")" || return 1
@@ -622,8 +532,7 @@ pmm_apply_key() {
         pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
         return 1
     fi
-    # Optional per-key check, after validate so a bad value is still reported:
-    # the module is there but this key's device isn't (e.g. no mic).
+    # After validate, so a bad value is still reported.
     if ! msg="$(pmm_key_available "$mod" "$key")"; then
         pmm_skip_key "$key" "$mod" "$dry" "$msg"
         return "$PMM_RC_SKIPPED"
@@ -668,11 +577,7 @@ pmm_apply_key() {
     return 0
 }
 
-# pmm_restore_key SLOT DRY_RUN -> puts back the saved original of one
-# saved.conf key (KEY or KEY@DEVICE, see pmm_saved_slot), then forgets it.
-# Failures keep the saved value so restore can be retried. Returns a PMM_RC_*
-# code: changed (restored), unchanged (already the saved value), skipped
-# (nothing saved) or failed (1).
+# Failures keep the saved value, so restore can be retried.
 pmm_restore_key() {
     local slot="$1" dry="$2" key mod msg saved cur after applied
     key="$(pmm_slot_key "$slot")"

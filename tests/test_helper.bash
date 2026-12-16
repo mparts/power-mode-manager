@@ -16,11 +16,11 @@ pmm_test_setup() {
     export XDG_CACHE_HOME="$root/cache"
     export XDG_RUNTIME_DIR="$root/runtime"
 
-    # Fake sysfs root; populate with fake_supply.
+    # Fake sysfs root, populated with fake_supply.
     export PMM_SYSFS="${BATS_TEST_TMPDIR}/sys"
     mkdir -p "$PMM_SYSFS/class/power_supply"
 
-    # Stub commands shadow real ones; they keep their state here.
+    # Stub commands shadow real ones and keep their state here.
     export PATH="${PMM_REPO}/tests/stubs:${PATH}"
     export PMM_STUB_STATE="${BATS_TEST_TMPDIR}/stub"
     mkdir -p "$PMM_STUB_STATE"

@@ -40,8 +40,7 @@ _display_records() {
         END { flush() }'
 }
 
-# _display_resolve SELECTOR RECORDS -> prints the output name, or a reason
-# on stdout and returns 1. Only connected outputs ever count.
+# Only connected outputs ever count.
 _display_resolve() {
     local sel="$1" records="$2" name conn prim type rest
     case "$sel" in
@@ -67,8 +66,7 @@ _display_resolve() {
     return 1
 }
 
-# _display_record OUTPUT RECORDS -> sets _D_MODE, _D_CUR, _D_RATES for an
-# active output; prints a reason and returns 1 otherwise.
+# Sets _D_MODE, _D_CUR and _D_RATES for an active output.
 _display_record() {
     local out="$1" records="$2" name conn prim type mode cur rates
     while IFS=$'\t' read -r name conn prim type mode cur rates; do
@@ -82,7 +80,6 @@ _display_record() {
     return 1
 }
 
-# Output the profile points at (option `display`, default internal).
 # A failure message names the display, since it's read under another key.
 _display_target() {
     local sel="${PMM_PROFILE[display]:-internal}" out
@@ -99,8 +96,6 @@ mod_display_available() {
     xrandr --query >/dev/null 2>&1 || { echo "xrandr cannot reach the X display"; return 1; }
 }
 
-# validate display SELECTOR -> prints the output it resolves to.
-# validate refresh_rate VALUE -> prints RATE@OUTPUT.
 mod_display_validate() {
     local key="$1" val="$2" records out rate
     records="$(_display_records)" || { echo "xrandr query failed"; return 1; }
@@ -130,8 +125,7 @@ mod_display_validate() {
     printf '%s@%s\n' "$rate" "$out"
 }
 
-# get refresh_rate [RATE@OUTPUT]: the hint names the output (apply/restore);
-# without one, the profile's display is used (status).
+# The hint names the output. Without one (status), the profile's display.
 mod_display_get() {
     local hint="${2:-}" records out
     records="$(_display_records)" || return 1

@@ -5,9 +5,8 @@
 
 PMM_KEYS_bluetooth=(bluetooth)
 
-# Prints one line per bluetooth rfkill device: "SOFT HARD" (yes/no each).
-# Not wrapped in pmm_run: available uses it to decide on a skip, which isn't
-# an error.
+# One "SOFT HARD" line per device. Not run through pmm_run: available uses it
+# to decide on a skip, which isn't an error.
 _bluetooth_devices() {
     rfkill list bluetooth 2>/dev/null | awk '
         /^[0-9]+:/ { if (seen) print soft, hard; seen = 1; soft = hard = "" }
@@ -22,8 +21,8 @@ mod_bluetooth_available() {
     rfkill list bluetooth >/dev/null 2>&1 || { echo "rfkill cannot read /dev/rfkill"; return 1; }
     devs="$(_bluetooth_devices)"
     [[ -n "$devs" ]] || { echo "no bluetooth rfkill device"; return 1; }
-    # A hard block (hardware/airplane switch) can't be changed from here;
-    # skip rather than fail every apply or mistake it for a soft "off".
+    # A hard block (hardware or airplane switch) can't be changed from here.
+    # Skip rather than fail every apply or mistake it for a soft "off".
     while read -r soft hard; do
         [[ "$hard" == no ]] && return 0
     done <<< "$devs"
@@ -38,7 +37,6 @@ mod_bluetooth_validate() {
     esac
 }
 
-# on if any device is neither soft- nor hard-blocked, else off.
 mod_bluetooth_get() {
     local devs soft hard
     devs="$(_bluetooth_devices)" || return 1
@@ -56,8 +54,8 @@ mod_bluetooth_set() {
         off) pmm_run bluetooth rfkill block bluetooth || return 1 ;;
         *)   return 1 ;;
     esac
-    # btusb drops and re-creates the hci rfkill entry on block/unblock; give
-    # it up to 2 s to settle so core's verify reads the final state.
+    # btusb drops and re-creates the hci rfkill entry on block and unblock.
+    # Give it up to 2 s to settle, so core's verify reads the final state.
     for (( i = 0; i < 10; i++ )); do
         [[ "$(mod_bluetooth_get 2>/dev/null)" == "$2" ]] && return 0
         sleep 0.2

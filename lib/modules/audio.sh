@@ -1,24 +1,20 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
 # Module audio (opt-in): output volume 0-100 % and mic mute on the default
-# sink/source. Prefers wpctl (PipeWire); falls back to pactl
-# (PulseAudio, or pipewire-pulse). Never boosts above 100 %.
-# Values are VALUE@NODE_NAME (e.g. 35@alsa_output.pci-0000_65_00.6.analog-stereo),
-# like display's RATE@OUTPUT, so restore goes back to the device the value
-# came from even if the default device changed in between. A plain VALUE
-# (saved before names were added) means the default device.
+# sink and source. wpctl (PipeWire) first, pactl (PulseAudio or pipewire-pulse)
+# as fallback. Never boosts above 100 %.
+# Values are VALUE@NODE_NAME, so restore goes back to the device the value came
+# from even if the default changed in between. A plain VALUE (older pmm) means
+# the default device.
 
 PMM_KEYS_audio=(volume mic)
 
-# Both tools translate their output (pactl prints "Stumm: ja" in German);
-# run them in the C locale so the parsers below see English.
+# Both tools translate their output (pactl prints "Stumm: ja" in German).
+# Run them in the C locale so the parsers below see English.
 _audio_wpctl() { LC_ALL=C wpctl "$@"; }
 _audio_pactl() { LC_ALL=C pactl "$@"; }
 
-# Prints the backend to use: wpctl or pactl; 1 (with a reason) if neither.
-# Probes the server, not a device, so a missing sink doesn't hide the mic
-# (and vice versa); quietly and in a fixed order, so every call picks the
-# same one.
+# Probes the server, not a device, so a missing sink doesn't hide the mic.
 _audio_backend() {
     if pmm_have wpctl && _audio_wpctl status >/dev/null 2>&1; then
         echo wpctl
@@ -35,13 +31,10 @@ mod_audio_available() {
     msg="$(_audio_backend)" || { printf '%s\n' "$msg"; return 1; }
 }
 
-# _audio_kind KEY -> sink or source
 _audio_kind() { [[ "$1" == volume ]] && echo sink || echo source; }
 
-# _audio_default_name BACKEND KIND -> node name of the default sink/source.
-# Quiet: a missing device is reported by the caller, not as a tool error.
-# pactl reads it from `pactl info`, which older PulseAudio (< 15, no
-# get-default-sink) also prints.
+# Quiet: the caller reports a missing device. `pactl info` also works on
+# PulseAudio older than 15, which has no get-default-sink.
 _audio_default_name() {
     local out line label
     if [[ "$1" == wpctl ]]; then
@@ -58,7 +51,6 @@ _audio_default_name() {
     return 1
 }
 
-# Reads `wpctl inspect` output on stdin, prints node.name.
 _audio_inspect_name() {
     local line
     while IFS= read -r line; do
@@ -67,10 +59,8 @@ _audio_inspect_name() {
     return 1
 }
 
-# _audio_wpctl_id KIND NAME -> wpctl's numeric id of that node. wpctl 0.4
-# takes ids only, and they change across restarts, so look the name up:
-# the default device first (the usual case), then every sink/source that
-# `wpctl status` lists in its Audio section.
+# wpctl 0.4 takes ids only, and they change across restarts, so look the name
+# up: the default device first (the usual case), then the Audio section.
 _audio_wpctl_id() {
     local kind="$1" name="$2" def out line id ids=() section=""
     [[ "$kind" == sink ]] && def=@DEFAULT_AUDIO_SINK@ || def=@DEFAULT_AUDIO_SOURCE@
@@ -99,8 +89,6 @@ _audio_wpctl_id() {
     return 1
 }
 
-# _audio_dev BACKEND KIND NAME -> the device argument for that backend: a
-# wpctl id or a pactl name; the default device when NAME is empty.
 _audio_dev() {
     local be="$1" kind="$2" name="$3"
     if [[ -z "$name" ]]; then
@@ -117,8 +105,7 @@ _audio_dev() {
     fi
 }
 
-# key_available KEY -> 0 if the key's default device (sink for volume, source
-# for mic) exists, else 1 with a reason, so core skips just that key.
+# A missing default device skips just this key, not the whole module.
 mod_audio_key_available() {
     local be kind name
     kind="$(_audio_kind "$1")"
@@ -127,8 +114,7 @@ mod_audio_key_available() {
     [[ -n "$name" ]] || { echo "no default $kind"; return 1; }
 }
 
-# validate volume N -> prints N@SINK; validate mic mute|unmute -> VALUE@SOURCE
-# (the current default device). Only the value is checked, not the device.
+# Adds the current default device. Only the value is checked, not the device.
 mod_audio_validate() {
     local val="$2" be kind name
     case "$1" in
@@ -143,7 +129,7 @@ mod_audio_validate() {
             esac ;;
         *) return 1 ;;
     esac
-    # Without a default device the plain value is returned; key_available
+    # Without a default device the plain value is returned. key_available
     # (run next) then skips the key.
     kind="$(_audio_kind "$1")"
     be="$(_audio_backend)" || { printf '%s\n' "$be"; return 1; }
@@ -155,9 +141,9 @@ mod_audio_validate() {
     fi
 }
 
-# get KEY [VALUE@NAME]: the hint names the device (apply/restore); without
-# one, the default device (status). A plain hint (old saved value) reads the
-# default device and prints a plain value, so it compares equal.
+# The hint names the device. Without one (status), the default device. A plain
+# hint (older pmm) reads the default device and prints a plain value, so it
+# compares equal.
 mod_audio_get() {
     local hint="${2:-}" be kind name="" named=1 dev out val
     be="$(_audio_backend)" || return 1
@@ -173,7 +159,7 @@ mod_audio_get() {
     case "$1:$be" in
         volume:wpctl)
             # "Volume: 0.20" or "Volume: 1.00 [MUTED]" -> 20 / 100. wpctl
-            # always prints two decimals with a dot; parsed in bash because
+            # always prints two decimals with a dot. Parsed in bash because
             # awk would read the dot by the user's locale.
             out="$(pmm_run audio _audio_wpctl get-volume "$dev")" || return 1
             [[ "$out" =~ ^Volume:\ ([0-9]+)\.([0-9]{2}) ]] || return 1

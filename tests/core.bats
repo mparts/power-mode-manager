@@ -6,8 +6,6 @@ setup() {
     pmm_test_setup
 }
 
-# ---- AC detection (audit bug 6)
-
 @test "AC: first type=Mains supply decides, whatever its name" {
     fake_supply AAA_usb type=USB online=0
     fake_supply ACAD type=Mains online=1
@@ -31,8 +29,6 @@ setup() {
     [ "$PMM_AC_STATE" = none ]
     [ -z "$PMM_AC_SUPPLY" ]
 }
-
-# ---- config
 
 @test "config: comments, blanks and spacing are handled" {
     printf '# comment\n\n  bluetooth   =  off   # trailing\nservice.foo@1.service=stopped\nsound =\n' \
@@ -73,8 +69,6 @@ setup() {
     [[ "$output" == *"unknown key 'notfy'"* ]]
 }
 
-# ---- logging (audit bug 7)
-
 @test "log rotation: older half to pmm.log.1, newest half kept" {
     load_core
     PMM_CFG[log_max_kb]=1
@@ -87,8 +81,6 @@ setup() {
     [ "$(tail -n1 "$PMM_LOG_FILE")" = 400 ]
 }
 
-# ---- locking
-
 @test "lock: nowait fails while another process holds it" {
     load_core
     exec 9>>"$PMM_LOCK_FILE"
@@ -97,8 +89,6 @@ setup() {
     exec 9>&-
     [ "$status" -ne 0 ]
 }
-
-# ---- saved state
 
 @test "saved originals: first write wins until unset" {
     load_core
@@ -109,8 +99,6 @@ setup() {
     run pmm_state_get "$PMM_SAVED_FILE" refresh_rate
     [ "$status" -eq 1 ]
 }
-
-# ---- status
 
 @test "status: shows AC, battery and profile" {
     fake_supply ACAD type=Mains online=0

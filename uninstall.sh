@@ -2,7 +2,6 @@
 # Power Mode Manager uninstaller. User-level only: removes what install.sh put
 # under your home folder. Every path is listed before anything is removed.
 # Run it from the repo: bash uninstall.sh
-# Paths come from pmm_init_paths in lib/core.sh.
 set -uo pipefail
 
 SRC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"

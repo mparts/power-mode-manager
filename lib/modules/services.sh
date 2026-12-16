@@ -6,17 +6,15 @@
 
 PMM_KEYS_services=('service.*')
 
-# Longest a start/stop may block apply (and the pmm lock). systemctl's own
-# wait would be the unit's TimeoutStartSec (90 s by default); on timeout the
+# Longest a start or stop may block apply (and the pmm lock). systemctl's own
+# wait would be the unit's TimeoutStartSec (90 s by default). On timeout the
 # job keeps running in systemd and core's verify reports the state it sees.
 PMM_SERVICES_TIMEOUT=20
 # Longest a read (show) may take, so a stuck user bus can't hold the lock.
 PMM_SERVICES_READ_TIMEOUT=5
 
-# The unit named by KEY (service.<unit>).
 _services_unit() { printf '%s\n' "${1#service.}"; }
 
-# _services_props UNIT PROP... -> "PROP=value" lines.
 _services_props() {
     local unit="$1" args=() p
     shift
@@ -24,7 +22,6 @@ _services_props() {
     timeout "$PMM_SERVICES_READ_TIMEOUT" systemctl --user show "${args[@]}" -- "$unit" 2>/dev/null
 }
 
-# _services_prop LINES PROP -> the value of PROP in _services_props output.
 _services_prop() { sed -n "s/^$2=//p" <<< "$1" | head -n 1; }
 
 mod_services_available() {
@@ -72,7 +69,7 @@ mod_services_validate() {
     printf '%s\n' "$2"
 }
 
-# running while active; starting while it is still coming up and restarting
+# running while active, starting while it is still coming up and restarting
 # while it waits to restart after a crash. Neither of those equals running or
 # stopped, so verify doesn't pass early and a stop still runs.
 mod_services_get() {
