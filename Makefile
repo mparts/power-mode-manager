@@ -3,7 +3,7 @@
 
 SHELL := /bin/bash
 
-# Shell sources to lint. The v1 scripts at the repo root are not linted (being removed).
+# Shell sources to lint.
 LINT_DIRS  := bin lib
 LINT_ROOT  := install.sh uninstall.sh
 LINT_FILES  = $(shell find $(LINT_DIRS) -type f 2>/dev/null) $(LINT_ROOT) $(wildcard tests/*.bash)
