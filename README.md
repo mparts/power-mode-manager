@@ -1,131 +1,145 @@
 # Power Mode Manager
 
-Automatically applies power-saving or performance settings based on whether your laptop is plugged into AC power or running on battery. Runs silently in the background from login and reacts instantly when you plug or unplug the charger.
+`pmm` switches a Linux laptop's power settings when you plug in or unplug the charger. On AC it can pick the performance power profile, the highest refresh rate and Bluetooth on. On battery it can pick power-saver, 60 Hz and Bluetooth off. You choose what each profile sets.
 
----
+It runs as your user. It never uses `sudo` or changes anything that needs root.
 
-## What it does
+Built and tested on an ASUS TUF A14 with Linux Mint (Cinnamon, X11). Nothing in it is specific to that laptop, but other machines and desktops are untested.
 
-- **Plugged in (AC):** switches to a performance power profile, high refresh rate (e.g. 165Hz), full brightness, Bluetooth on, and keyboard backlight on.
-- **On battery:** switches to a power-saver profile, lower refresh rate (e.g. 60Hz), reduced brightness, Bluetooth off, and keyboard backlight off.
-- **Monitors continuously** for plug/unplug events and re-applies settings automatically (no reboot or manual action needed).
-- **Sends a desktop notification** when a mode switch completes.
-- **Logs every action** to `~/.local/share/power_modes/`, with automatic rotation so logs don't grow forever.
+## What it can change
 
----
+| Setting | Values | Through |
+|---|---|---|
+| `power_profile` | `power-saver`, `balanced`, `performance` | `powerprofilesctl` |
+| `refresh_rate` | a rate in Hz, `min` or `max` | `xrandr` |
+| `bluetooth` | `on`, `off` | `rfkill` |
+| `kbd_backlight` | `0` to the keyboard's maximum | UPower over D-Bus |
+| `backlight` | `5` to `100` % | Cinnamon over D-Bus, or `xrandr` |
+| `volume`, `mic` | `0` to `100` %, `mute` or `unmute` | `wpctl` or `pactl` |
+| `service.<unit>` | `running`, `stopped` | `systemctl --user` |
+
+Every key and value is described in [docs/configuration.md](docs/configuration.md).
+
+## How it keeps your machine safe
+
+- **Only what you list.** A setting that is missing or commented out in a profile is never touched.
+- **Saved before changed.** Before pmm changes a setting for the first time, it saves the value it found. `pmm restore` puts those values back.
+- **Checked after.** pmm reads every setting again after changing it and reports an error if it did not take.
+- **One failure stops nothing else.** A setting that fails or isn't available on this machine is skipped and logged. The others still apply.
+- **Dry runs.** `apply --dry-run` and `restore --dry-run` print what would change and change nothing.
 
 ## Requirements
 
-- Linux with a Cinnamon desktop (or any X11 desktop — Cinnamon-specific features like screensaver will just skip gracefully on others)
-- `bash` 4+
-- `xrandr` — for refresh rate and brightness control
-- `powerprofilesctl` — for CPU power profile switching (part of `power-profiles-daemon`)
-- `rfkill` — for Bluetooth control (usually pre-installed)
-- `pactl` — for audio control (part of `pulseaudio-utils` or `pipewire-pulse`)
-- `notify-send` — for desktop notifications (part of `libnotify-bin`)
-- `gsettings` — for Cinnamon screensaver settings (pre-installed with Cinnamon)
+- Linux on X11, with a battery and a mains power supply in `/sys/class/power_supply`.
+- Bash 5, `flock` and `timeout` (util-linux and coreutils, installed almost everywhere).
+- The tool behind each setting you use, from the table above. A setting whose tool is missing is skipped.
+- Optional: `udevadm` to react to plug events at once (without it pmm checks every 30 s), `notify-send` for a desktop notification, `paplay` for a sound.
 
-Install missing dependencies on Ubuntu/Mint:
+On Ubuntu or Mint, the tools most likely missing are:
 
 ```bash
-sudo apt install power-profiles-daemon libnotify-bin pulseaudio-utils
+sudo apt install power-profiles-daemon libnotify-bin
 ```
 
----
+## Install
 
-## File structure
-
-```
-~/bin/power_mode_manager/
-├── power_mode.sh              # Main script — applies settings based on AC state
-├── power_mode_startup.sh      # Startup wrapper — runs once at boot, then monitors
-├── capture_startup_errors.sh  # Captures system/Cinnamon errors at startup
-└── view_startup_log.sh        # Helper to view the startup log interactively
-
-~/.config/
-├── plugged_mode.conf          # Settings for AC/plugged-in mode
-└── battery_mode.conf          # Settings for battery mode
-
-~/.local/share/power_modes/
-├── monitor.log                # Continuous log of all events and mode switches (last 500 lines)
-├── startup.log                # Log of startup-phase output (last 500 lines)
-├── plugged_mode.log           # Log from the most recent plugged-mode run
-└── battery_mode.log           # Log from the most recent battery-mode run
-```
-
----
-
-## Installation
-
-Run the install script:
+From a clone of this repository:
 
 ```bash
 bash install.sh
 ```
 
-Then **log out and back in** (or reboot) for the autostart entry to take effect.
+The installer lists what it will do and asks before it changes anything. It:
 
-See [install.sh](install.sh) for exactly what it does before running it.
+- copies the code to `~/.local/share/power-mode-manager/`
+- links the command to `~/.local/bin/pmm`
+- creates `~/.config/power-mode-manager/` with `ac.conf`, `battery.conf` and `pmm.conf`, unless that folder already exists
+- adds `~/.config/autostart/pmm.desktop`, which starts `pmm daemon` at login
 
-To remove it, run `bash uninstall.sh`. It lists every path and asks before removing anything. Your config and log are kept unless you say otherwise.
+If you used the old v1 scripts, the installer builds the new config from `~/.config/plugged_mode.conf` and `~/.config/battery_mode.conf`. It reads them as text and never runs them. It offers to remove the old autostart entry and the `~/bin/power_mode_manager/` folder, one at a time.
 
----
-
-## Configuration
-
-Edit `~/.config/plugged_mode.conf` and `~/.config/battery_mode.conf` after installation. The most common settings to adjust:
-
-| Setting | Description | Example |
-|---|---|---|
-| `REFRESH_RATE` | Target display refresh rate in Hz | `165` / `60` |
-| `SCREEN_BRIGHTNESS` | Display brightness, 0–100% | `100` / `50` |
-| `POWER_PROFILE` | CPU profile (`performance`, `balanced`, `power-saver`) | `performance` |
-| `BLUETOOTH_ON` / `BLUETOOTH_OFF` | Set one to `1`, the other to `0` | |
-| `SINK_VOLUME` | System volume (pactl format) | `80%` / `0%` |
-| `MIC_MUTE` | `1` = muted, `0` = unmuted | `1` |
-| `KBD_BACKLIGHT_LEVEL` | Keyboard backlight brightness (0 = off) | `1` / `0` |
-| `SCREENSAVER_MODE` | `cinnamon` or `xscreensaver` | `cinnamon` |
-
-To enable GPU switching via `prime-select` (disabled by default), set `ENABLE_GPU_SWITCH=1` in `power_mode.sh` and configure `GPU_MODE` in each `.conf` file.
-
----
-
-## How autostart works
-
-The install script creates an entry in `~/.config/autostart/` that launches `power_mode_startup.sh` at login. This script:
-
-1. Rotates logs (keeping the last 500 lines of `monitor.log` and `startup.log`).
-2. Captures any Cinnamon/systemd startup errors to `startup.log`.
-3. Runs `power_mode.sh` once immediately to apply the correct settings for the current AC state.
-4. Enters a monitoring loop, checking the AC adapter state every 3 seconds and re-running `power_mode.sh` whenever it changes.
-
-The monitoring loop runs for the duration of your session and exits when you log out.
-
----
-
-## Viewing logs
+`~/.local/bin` must be on your `PATH`. Then:
 
 ```bash
-# Live monitor log
-tail -f ~/.local/share/power_modes/monitor.log
-
-# Last plugged-mode run
-cat ~/.local/share/power_modes/plugged_mode.log
-
-# Last battery-mode run
-cat ~/.local/share/power_modes/battery_mode.log
-
-# Startup log (interactive viewer)
-bash ~/bin/power_mode_manager/view_startup_log.sh
+pmm config check        # are the profiles valid on this machine?
+pmm apply --dry-run     # what would change now?
 ```
 
----
+Log out and back in to start the daemon.
+
+## Use
+
+```
+pmm status                  AC state, battery, and each setting's current, wanted and saved value
+pmm apply [--dry-run]       apply the profile for the current AC state
+pmm apply --profile ac      apply a named profile (ac or battery)
+pmm restore [--dry-run]     put back every saved value
+pmm restore bluetooth       put back one setting
+pmm config check            check pmm.conf, ac.conf and battery.conf, change nothing
+pmm daemon                  apply now, then again on every plug or unplug
+pmm log [-f]                show or follow the log
+```
+
+`pmm status` on battery, before the profile is applied:
+
+```
+AC:       unplugged (ADP0)
+Battery:  88% Discharging (BAT0)
+Profile:  battery
+
+Settings:
+  SETTING          CURRENT        WANTED         SAVED
+  power_profile    power-saver    power-saver    -
+  refresh_rate     60.00@DP-2     60             -
+  bluetooth        on             off            -
+  kbd_backlight    1              0              -
+```
+
+`pmm apply --dry-run` for the same state:
+
+```
+Plan for profile battery (dry run, nothing changes):
+power_profile: power-saver (unchanged)
+refresh_rate: 60.00@DP-2 (unchanged)
+bluetooth: on → off
+kbd_backlight: 1 → 0
+```
+
+Exit codes: `0` all good, `1` one or more settings failed, `2` usage or config error (nothing changed).
+
+## Files
+
+| What | Where |
+|---|---|
+| Your config | `~/.config/power-mode-manager/{ac,battery,pmm}.conf` |
+| Log | `~/.local/state/power-mode-manager/pmm.log` |
+| Saved original values | `~/.local/state/power-mode-manager/saved.conf` |
+| Last applied values | `~/.local/state/power-mode-manager/last-applied.conf` |
+| Code | `~/.local/share/power-mode-manager/` |
+
+All paths follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` when those are set.
 
 ## Uninstall
 
 ```bash
-rm -rf ~/bin/power_mode_manager
-rm -f ~/.config/plugged_mode.conf ~/.config/battery_mode.conf
-rm -f ~/.config/autostart/power_mode_manager.desktop
-rm -rf ~/.local/share/power_modes
+bash uninstall.sh
 ```
+
+If pmm still holds saved original values, it offers to put them back first and stops if you say no. It then lists every path and asks before removing anything. It asks separately about your config and about the log and saved values.
+
+## More
+
+- [Configuration](docs/configuration.md): every key, value and option.
+- [Troubleshooting](docs/troubleshooting.md): skipped settings, the daemon, getting back to where you started.
+- [Architecture](docs/architecture.md): how pmm works inside, and how to add a setting.
+
+## Development
+
+```bash
+make lint   # shellcheck, and a check that bin/ and lib/ never call sudo, pkexec, doas or su
+make test   # bats tests, with every external command replaced by a stub
+```
+
+## License
+
+See [LICENSE](LICENSE).
