@@ -496,6 +496,48 @@ pmm_check_options() {
     return "$rc"
 }
 
+# Per-apply cache, filled by pmm_resolve_keys in the parent shell so the
+# per-key subshells inherit it: key to module, and module to availability
+# ("yes" or "no:<reason>").
+declare -gA PMM_KEY_MOD=() PMM_MOD_AVAIL=()
+
+# pmm_resolve_keys KEY... -> fills PMM_KEY_MOD and PMM_MOD_AVAIL, running each
+# module's available check once.
+pmm_resolve_keys() {
+    local key mod msg
+    PMM_KEY_MOD=() PMM_MOD_AVAIL=()
+    for key in "$@"; do
+        mod="$(pmm_key_module "$key")" || continue
+        PMM_KEY_MOD["$key"]="$mod"
+        [[ -n "${PMM_MOD_AVAIL[$mod]:-}" ]] && continue
+        if msg="$("mod_${mod}_available")"; then
+            PMM_MOD_AVAIL["$mod"]=yes
+        else
+            PMM_MOD_AVAIL["$mod"]="no:$msg"
+        fi
+    done
+    return 0
+}
+
+# pmm_mod_available MOD -> 0 if MOD is available, else 1 with the reason on
+# stdout. Reads PMM_MOD_AVAIL, or asks the module when it isn't cached.
+pmm_mod_available() {
+    case "${PMM_MOD_AVAIL[$1]:-}" in
+        yes) return 0 ;;
+        no:*) printf '%s\n' "${PMM_MOD_AVAIL[$1]#no:}"; return 1 ;;
+    esac
+    "mod_${1}_available"
+}
+
+# pmm_key_mod KEY -> prints KEY's module from PMM_KEY_MOD, or looks it up.
+pmm_key_mod() {
+    if [[ -n "${PMM_KEY_MOD[$1]:-}" ]]; then
+        printf '%s\n' "${PMM_KEY_MOD[$1]}"
+    else
+        pmm_key_module "$1"
+    fi
+}
+
 # pmm_options_verdicts DRY_RUN ARRAY_NAME KEY... -> checks the options of
 # each module owning one of KEYs once, and sets ARRAY_NAME[KEY] to ok or bad.
 # Unavailable modules get no verdict: their keys are skipped later anyway.
@@ -505,9 +547,9 @@ pmm_options_verdicts() {
     local -A by_mod=()
     shift 2
     for key in "$@"; do
-        mod="$(pmm_key_module "$key")" || continue
+        mod="$(pmm_key_mod "$key")" || continue
         if [[ -z "${by_mod[$mod]+set}" ]]; then
-            if ! ( "mod_${mod}_available" >/dev/null ); then
+            if ! ( pmm_mod_available "$mod" >/dev/null ); then
                 by_mod[$mod]=""
             elif ( pmm_check_options "$mod" "$dry" ); then
                 by_mod[$mod]=ok
@@ -562,9 +604,9 @@ pmm_forget_unchanged() {
 # (module, or this key's device, unavailable) or failed.
 pmm_apply_key() {
     local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after new_slot
-    mod="$(pmm_key_module "$key")" || return 1
+    mod="$(pmm_key_mod "$key")" || return 1
 
-    if ! msg="$("mod_${mod}_available")"; then
+    if ! msg="$(pmm_mod_available "$mod")"; then
         pmm_skip_key "$key" "$mod" "$dry" "$msg"
         return "$PMM_RC_SKIPPED"
     fi

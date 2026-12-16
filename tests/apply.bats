@@ -137,6 +137,31 @@ MOD
     [ ! -e "$PMM_STUB_STATE/fake_beta" ]
 }
 
+@test "apply: each module's available runs once per apply" {
+    local mods="$BATS_TEST_TMPDIR/modules"
+    mkdir -p "$mods"
+    cat > "$mods/fake.sh" <<'MOD'
+# shellcheck shell=bash
+PMM_KEYS_fake=(alpha beta)
+mod_fake_available() { echo x >> "$PMM_STUB_STATE/fake_available"; }
+mod_fake_validate() { printf '%s\n' "$2"; }
+mod_fake_get() { cat "$PMM_STUB_STATE/fake_$1" 2>/dev/null || echo 0; }
+mod_fake_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/fake_$1"; }
+MOD
+    export PMM_MODULES_DIR="$mods"
+    write_profile ac 'alpha = 1' 'beta = 2'
+
+    run pmm apply --dry-run --profile ac
+    [ "$status" -eq 0 ]
+    [ "$(wc -l < "$PMM_STUB_STATE/fake_available")" -eq 1 ]
+
+    rm "$PMM_STUB_STATE/fake_available"
+    run pmm apply --profile ac
+    [ "$status" -eq 0 ]
+    [ "$(wc -l < "$PMM_STUB_STATE/fake_available")" -eq 1 ]
+    [ "$(cat "$PMM_STUB_STATE/fake_beta")" = 2 ]
+}
+
 @test "apply: a module whose set fails doesn't stop the other modules" {
     local mods="$BATS_TEST_TMPDIR/modules"
     mkdir -p "$mods"
