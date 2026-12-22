@@ -125,17 +125,6 @@ restore_after_default_change() {
     [ "$(stub_get volume.sink_a)" = 35 ]
 }
 
-@test "audio: a plain saved value (no device) restores to the default" {
-    write_profile battery 'volume = 35'
-    run pmm apply --profile battery
-    [ "$status" -eq 0 ]
-    sed -i 's/^volume@sink_a = .*/volume = 20/' "$(saved_file)"
-
-    run pmm restore
-    [ "$status" -eq 0 ]
-    [ "$(stub_get volume.sink_a)" = 20 ]
-}
-
 # No mic skips just mic, volume still applies, and a bad value is still
 # reported, not hidden by the skip.
 no_source_skips_mic() {

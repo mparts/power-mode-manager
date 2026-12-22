@@ -4,8 +4,7 @@
 # sink and source. wpctl (PipeWire) first, pactl (PulseAudio or pipewire-pulse)
 # as fallback. Never boosts above 100 %.
 # Values are VALUE@NODE_NAME, so restore goes back to the device the value came
-# from even if the default changed in between. A plain VALUE (older pmm) means
-# the default device.
+# from even if the default changed in between.
 
 PMM_KEYS_audio=(volume mic)
 
@@ -91,14 +90,7 @@ _audio_wpctl_id() {
 
 _audio_dev() {
     local be="$1" kind="$2" name="$3"
-    if [[ -z "$name" ]]; then
-        case "$be:$kind" in
-            wpctl:sink)   echo @DEFAULT_AUDIO_SINK@ ;;
-            wpctl:source) echo @DEFAULT_AUDIO_SOURCE@ ;;
-            pactl:sink)   echo @DEFAULT_SINK@ ;;
-            pactl:source) echo @DEFAULT_SOURCE@ ;;
-        esac
-    elif [[ "$be" == wpctl ]]; then
+    if [[ "$be" == wpctl ]]; then
         _audio_wpctl_id "$kind" "$name"
     else
         printf '%s\n' "$name"
@@ -140,19 +132,15 @@ mod_audio_validate() {
     fi
 }
 
-# The hint names the device. Without one (status), the default device. A plain
-# hint (older pmm) reads the default device and prints a plain value, so it
-# compares equal.
+# The hint names the device. Without one (status), the default device.
 mod_audio_get() {
-    local hint="${2:-}" be kind name="" named=1 dev out val
+    local hint="${2:-}" be kind name dev out val
     be="$(_audio_backend)" || return 1
     kind="$(_audio_kind "$1")"
     if [[ "$hint" == *@* ]]; then
         name="${hint#*@}"
-    elif [[ -z "$hint" ]]; then
-        name="$(_audio_default_name "$be" "$kind")" || return 1
     else
-        named=0
+        name="$(_audio_default_name "$be" "$kind")" || return 1
     fi
     dev="$(_audio_dev "$be" "$kind" "$name")" || return 1
     case "$1:$be" in
@@ -181,17 +169,14 @@ mod_audio_get() {
             esac ;;
         *) return 1 ;;
     esac
-    if (( named )); then
-        printf '%s@%s\n' "$val" "$name"
-    else
-        printf '%s\n' "$val"
-    fi
+    printf '%s@%s\n' "$val" "$name"
 }
 
-# set KEY VALUE[@NAME]: writes to the named device, never to another one.
+# set KEY VALUE@NAME: writes to the named device, never to another one. pactl
+# would take a value without a name as a device number.
 mod_audio_set() {
-    local val="${2%%@*}" name="" be kind dev flag=0
-    [[ "$2" == *@* ]] && name="${2#*@}"
+    local val="${2%%@*}" name="${2#*@}" be kind dev flag=0
+    [[ "$2" == *@* ]] || return 1
     be="$(_audio_backend)" || return 1
     kind="$(_audio_kind "$1")"
     dev="$(_audio_dev "$be" "$kind" "$name")" || {

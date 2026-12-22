@@ -249,16 +249,12 @@ pmm_saved_slots() {
     return 0
 }
 
-# First write wins per device, until restore unsets it. An original an older
-# pmm saved under the plain key counts for its device. Prints the slot only
+# First write wins per device, until restore unsets it. Prints the slot only
 # when it saved a new original.
 pmm_save_original() {
-    local slot k
+    local slot
     slot="$(pmm_saved_slot "$1" "$2")"
-    while IFS= read -r k; do
-        [[ "$(pmm_saved_slot "$1" "$(pmm_state_get "$PMM_SAVED_FILE" "$k")")" == "$slot" ]] &&
-            return 0
-    done < <(pmm_saved_slots "$1")
+    pmm_state_get "$PMM_SAVED_FILE" "$slot" >/dev/null && return 0
     pmm_state_set "$PMM_SAVED_FILE" "$slot" "$2" || return 1
     printf '%s\n' "$slot"
 }
