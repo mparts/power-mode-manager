@@ -109,3 +109,9 @@ setup() {
     [[ "$output" == *"Battery:  87% Discharging (BAT1)"* ]]
     [[ "$output" == *"Profile:  battery"* ]]
 }
+
+@test "status: an extra argument is a usage error" {
+    run "$PMM_REPO/bin/pmm" status --bogus
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"usage: pmm status"* ]]
+}

@@ -81,6 +81,15 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     grep -qx 'power_profile = balanced' "$(saved_file)"
 }
 
+@test "apply: --profile without a value is a usage error and changes nothing" {
+    fake_supply ACAD type=Mains online=1
+    run pmm apply --profile
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--profile must be ac or battery"* ]]
+    [ "$(stub_get power_profile)" = balanced ]
+    [ ! -e "$(saved_file)" ]
+}
+
 @test "apply: missing profile file is a config error (exit 2)" {
     rm "$XDG_CONFIG_HOME/power-mode-manager/ac.conf"
     run pmm apply --profile ac

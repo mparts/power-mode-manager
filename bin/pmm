@@ -31,6 +31,10 @@ EOF
 }
 
 cmd_status() {
+    if (( $# )); then
+        pmm_err "usage: pmm status"
+        return 2
+    fi
     pmm_detect_ac
     pmm_detect_battery
 
@@ -121,16 +125,15 @@ cmd_apply() {
         case "$1" in
             --dry-run) dry=1 ;;
             --profile)
-                profile="${2:-}"
+                case "${2:-}" in
+                    ac|battery) profile="$2" ;;
+                    *) pmm_err "apply: --profile must be ac or battery"; return 2 ;;
+                esac
                 shift ;;
             *) pmm_err "apply: unknown option '$1'"; return 2 ;;
         esac
         shift
     done
-    case "$profile" in
-        ""|ac|battery) ;;
-        *) pmm_err "apply: --profile must be ac or battery"; return 2 ;;
-    esac
 
     if [[ -z "$profile" ]]; then
         pmm_detect_ac
