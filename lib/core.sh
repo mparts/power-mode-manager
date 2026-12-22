@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034  # globals set here are read by bin/pmm and the modules
 # Power Mode Manager core. Sourced by bin/pmm, sets no shell options itself.
 
-PMM_VERSION="2.0.0"
+PMM_VERSION="2.1.0"
 PMM_NAME="power-mode-manager"
 
 pmm_init_paths() {
