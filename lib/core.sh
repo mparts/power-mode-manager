@@ -144,52 +144,47 @@ pmm_log_rotate() {
         mv -f "$f.tmp" "$f"
 }
 
+# Sets PMM_SUPPLY_DIR to the first power supply of this type, or returns 1.
+pmm_find_supply() {
+    local type
+    for PMM_SUPPLY_DIR in "$PMM_SYSFS"/class/power_supply/*; do
+        [[ -r "$PMM_SUPPLY_DIR/type" ]] || continue
+        read -r type < "$PMM_SUPPLY_DIR/type" || continue
+        [[ "$type" == "$1" ]] && return 0
+    done
+    PMM_SUPPLY_DIR=""
+    return 1
+}
+
 pmm_detect_ac() {
-    local d type online
+    local online=""
     PMM_AC_STATE=none
     PMM_AC_SUPPLY=""
-    for d in "$PMM_SYSFS"/class/power_supply/*; do
-        [[ -r "$d/type" ]] || continue
-        read -r type < "$d/type" || continue
-        [[ "$type" == Mains ]] || continue
-        PMM_AC_SUPPLY="${d##*/}"
-        online=""
-        read -r online < "$d/online" 2>/dev/null
-        case "$online" in
-            1) PMM_AC_STATE=ac ;;
-            0) PMM_AC_STATE=battery ;;
-        esac
-        return 0
-    done
+    pmm_find_supply Mains || return 0
+    PMM_AC_SUPPLY="${PMM_SUPPLY_DIR##*/}"
+    read -r online < "$PMM_SUPPLY_DIR/online" 2>/dev/null
+    case "$online" in
+        1) PMM_AC_STATE=ac ;;
+        0) PMM_AC_STATE=battery ;;
+    esac
     return 0
 }
 
 pmm_detect_battery() {
-    local d type
     PMM_BAT_NAME=""
     PMM_BAT_CAPACITY=""
     PMM_BAT_STATUS=""
-    for d in "$PMM_SYSFS"/class/power_supply/*; do
-        [[ -r "$d/type" ]] || continue
-        read -r type < "$d/type" || continue
-        [[ "$type" == Battery ]] || continue
-        PMM_BAT_NAME="${d##*/}"
-        read -r PMM_BAT_CAPACITY < "$d/capacity" 2>/dev/null
-        read -r PMM_BAT_STATUS < "$d/status" 2>/dev/null
-        return 0
-    done
+    pmm_find_supply Battery || return 0
+    PMM_BAT_NAME="${PMM_SUPPLY_DIR##*/}"
+    read -r PMM_BAT_CAPACITY < "$PMM_SUPPLY_DIR/capacity" 2>/dev/null
+    read -r PMM_BAT_STATUS < "$PMM_SUPPLY_DIR/status" 2>/dev/null
     return 0
 }
 
 pmm_lock() {
-    local mode="${1:-wait}"
     mkdir -p "${PMM_LOCK_FILE%/*}" || return 1
     exec {PMM_LOCK_FD}>>"$PMM_LOCK_FILE" || return 1
-    if [[ "$mode" == nowait ]]; then
-        flock -n "$PMM_LOCK_FD"
-    else
-        flock "$PMM_LOCK_FD"
-    fi
+    flock "$PMM_LOCK_FD"
 }
 
 # Its own file, because the daemon's applies take PMM_LOCK_FILE.
@@ -245,8 +240,6 @@ pmm_saved_slot() {
         printf '%s\n' "$1"
     fi
 }
-
-pmm_slot_key() { printf '%s\n' "${1%%@*}"; }
 
 pmm_saved_slots() {
     local k
@@ -335,13 +328,11 @@ pmm_option_module() {
     return 1
 }
 
-pmm_key_is_option() { pmm_option_module "$1" >/dev/null; }
-
 pmm_keys_ordered() {
     local key mod
     local -A by_mod=()
     for key in "$@"; do
-        pmm_key_is_option "$key" && continue
+        pmm_option_module "$key" >/dev/null && continue
         if mod="$(pmm_key_module "$key")"; then
             by_mod["$mod"]+="$key"$'\n'
         else
@@ -407,7 +398,7 @@ pmm_announce() {
     local profile="$1" summary="$2" icon=battery
     [[ "${PMM_CFG[notify]}" == yes ]] || return 0
     [[ "$profile" == ac ]] && icon=ac-adapter
-    if ! command -v notify-send >/dev/null; then
+    if ! pmm_have notify-send; then
         pmm_log WARN core "notify-send not found: no notification"
     elif ! timeout 5 notify-send --app-name="Power Mode Manager" --icon="$icon" \
             -- "Power mode: $profile" "$summary" >/dev/null 2>&1; then
@@ -554,7 +545,7 @@ pmm_apply_key() {
 # Failures keep the saved value, so restore can be retried.
 pmm_restore_key() {
     local slot="$1" dry="$2" key mod msg saved cur after applied
-    key="$(pmm_slot_key "$slot")"
+    key="${slot%%@*}"
     if ! saved="$(pmm_state_get "$PMM_SAVED_FILE" "$slot")"; then
         pmm_warn "$key: nothing saved"
         return "$PMM_RC_SKIPPED"

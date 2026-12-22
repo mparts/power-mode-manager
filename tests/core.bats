@@ -81,13 +81,16 @@ setup() {
     [ "$(tail -n1 "$PMM_LOG_FILE")" = 400 ]
 }
 
-@test "lock: nowait fails while another process holds it" {
+@test "lock: waits while another process holds it" {
     load_core
+    local take='source "$PMM_REPO/lib/core.sh"; pmm_init_paths; pmm_lock'
     exec 9>>"$PMM_LOCK_FILE"
     flock 9
-    run bash -c 'source "$PMM_REPO/lib/core.sh"; pmm_init_paths; pmm_lock nowait'
+    run timeout 0.5 bash -c "$take"
     exec 9>&-
-    [ "$status" -ne 0 ]
+    [ "$status" -eq 124 ]
+    run timeout 5 bash -c "$take"
+    [ "$status" -eq 0 ]
 }
 
 @test "saved originals: first write wins until unset" {

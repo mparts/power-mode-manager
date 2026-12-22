@@ -24,7 +24,7 @@ Commands:
                             one daemon at a time (started at login)
   log [-f]                  Show the log (-f: follow it)
   help                      Show this help
-  --version    Show the version
+  --version                 Show the version
 
 Exit codes: 0 ok, 1 a setting failed, 2 usage or config error.
 EOF
@@ -78,7 +78,7 @@ status_settings() {
     fi
     mapfile -t keys < <(
         { printf '%s\n' "${!PMM_PROFILE[@]}"; pmm_state_keys "$PMM_SAVED_FILE" |
-            while IFS= read -r slot; do pmm_slot_key "$slot"; done; } |
+            while IFS= read -r slot; do printf '%s\n' "${slot%%@*}"; done; } |
             sort -u | grep -v '^$' )
     mapfile -t keys < <(pmm_keys_ordered "${keys[@]}")
     (( ${#keys[@]} )) || return 0
@@ -150,7 +150,7 @@ cmd_apply() {
     if (( dry )); then
         printf 'Plan for profile %s (dry run, nothing changes):\n' "$profile"
     else
-        pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+        pmm_lock || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
         pmm_log_rotate
         pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
     fi
@@ -200,7 +200,7 @@ cmd_restore() {
     if (( dry )); then
         printf 'Restore plan (dry run, nothing changes):\n'
     else
-        pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+        pmm_lock || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
         pmm_log_rotate
         pmm_log INFO core "restoring ${#keys[@]} settings"
     fi

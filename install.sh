@@ -95,7 +95,6 @@ desktop=$(<"$SRC/autostart/pmm.desktop")
 printf '%s\n' "${desktop//@PMM@/$LINK}" > "$AUTOSTART" || die "cannot write $AUTOSTART"
 echo "Wrote $AUTOSTART"
 
-
 echo
 echo "Done. Next:"
 echo "  1. Check your settings in $CONF_DIR with: pmm config check"
