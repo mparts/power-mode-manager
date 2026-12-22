@@ -56,11 +56,10 @@ mod_backlight_available() {
 
 mod_backlight_validate() {
     local val="$2" backend
-    if [[ ! "$val" =~ ^[0-9]{1,3}$ ]] || (( 10#$val < 5 || 10#$val > 100 )); then
+    if ! pmm_whole_number val "$val" 5 100; then
         echo "must be a whole percent from 5 to 100"
         return 1
     fi
-    val=$(( 10#$val ))
     backend="$(_backlight_backend)" || { printf '%s\n' "$backend"; return 1; }
     if [[ "$backend" == xrandr ]]; then
         # Snap to what the property's range can hold, so verify can match,

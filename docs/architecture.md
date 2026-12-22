@@ -132,6 +132,7 @@ Conventions:
 
 - Run external commands through `pmm_run <module> <command>...`. It passes stdout through and logs the command and its error output when it fails.
 - Use `local` for every variable, and start helper function names with `_` and the module's name, or a short form of it (`_kbd_`).
+- Check whole numbers of up to 3 digits with `pmm_whole_number VAR VALUE MIN MAX`. It stores the number in `VAR` without leading zeros, or returns `1` and leaves the message to the module.
 - Don't `exit`, and don't print to stdout except the value or reason asked for.
 - Run tools that translate their output in the C locale (`LC_ALL=C`), so the parsing works in every language.
 - Give long waits a limit with `timeout`, since apply holds the lock.

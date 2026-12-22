@@ -69,11 +69,11 @@ mod_kbd_backlight_validate() {
     local val="$2" backend max
     backend="$(_kbd_backend)" || { printf '%s\n' "$backend"; return 1; }
     max="$(_kbd_max "$backend")" || { echo "cannot read the maximum level"; return 1; }
-    if [[ ! "$val" =~ ^[0-9]{1,3}$ ]] || (( 10#$val > max )); then
+    if ! pmm_whole_number val "$val" 0 "$max"; then
         printf 'must be a whole number from 0 to %s\n' "$max"
         return 1
     fi
-    echo $(( 10#$val ))
+    printf '%s\n' "$val"
 }
 
 mod_kbd_backlight_get() {

@@ -119,8 +119,7 @@ mod_audio_validate() {
     local val="$2" be kind name
     case "$1" in
         volume)
-            [[ "$val" =~ ^[0-9]{1,3}$ ]] || { echo "must be a whole number 0-100"; return 1; }
-            val=$((10#$val))
+            pmm_whole_number val "$val" 0 999 || { echo "must be a whole number 0-100"; return 1; }
             (( val <= 100 )) || { echo "must be 0-100 (no boost above 100 %)"; return 1; } ;;
         mic)
             case "$val" in

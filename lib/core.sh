@@ -29,6 +29,14 @@ pmm_trim() {
     _pmm_trim_out="$s"
 }
 
+# Checks that a value is a whole number of 1 to 3 digits from min to max, and
+# writes it to the named variable without leading zeros. The caller prints the error.
+pmm_whole_number() {
+    local -n _pmm_number_out="$1"
+    [[ "$2" =~ ^[0-9]{1,3}$ ]] && (( 10#$2 >= $3 && 10#$2 <= $4 )) || return 1
+    _pmm_number_out=$(( 10#$2 ))
+}
+
 pmm_warn() { printf 'pmm: warning: %s\n' "$*" >&2; }
 pmm_err()  { printf 'pmm: error: %s\n' "$*" >&2; }
 
