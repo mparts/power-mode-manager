@@ -33,7 +33,7 @@ Every key and value is described in [docs/configuration.md](docs/configuration.m
 - Linux on X11, with a battery and a mains power supply in `/sys/class/power_supply`.
 - Bash 5, `flock` and `timeout` (util-linux and coreutils, installed almost everywhere).
 - The tool behind each setting you use, from the table above. A setting whose tool is missing is skipped.
-- Optional: `udevadm` to react to plug events at once (without it pmm checks every 30 s), `notify-send` for a desktop notification, `paplay` for a sound.
+- Optional: `udevadm` to react to plug events at once (without it pmm checks every 30 s), `notify-send` for a desktop notification.
 
 On Ubuntu or Mint, the tools most likely missing are:
 

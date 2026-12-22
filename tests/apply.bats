@@ -419,20 +419,17 @@ MOD
     [[ "$output" =~ gamma\ +0\ +3 ]]
 }
 
-@test "apply: a change sends one notification and plays the sound once" {
-    local snd="$BATS_TEST_TMPDIR/done.oga"
-    : > "$snd"
-    printf 'notify = yes\nsound = %s\n' "$snd" > "$XDG_CONFIG_HOME/power-mode-manager/pmm.conf"
+@test "apply: a change sends one notification" {
+    printf 'notify = yes\n' > "$XDG_CONFIG_HOME/power-mode-manager/pmm.conf"
     fake_supply ACAD type=Mains online=0
     write_profile battery 'power_profile = power-saver'
     run pmm apply
     [ "$status" -eq 0 ]
     [ "$(cat "$PMM_STUB_STATE/notify-send.calls")" = \
       "--app-name=Power Mode Manager --icon=battery -- Power mode: battery 1 changed, 0 unchanged, 0 failed" ]
-    [ "$(cat "$PMM_STUB_STATE/paplay.calls")" = "-- $snd" ]
 }
 
-@test "apply: no notification or sound for a dry run or when nothing changed" {
+@test "apply: no notification for a dry run or when nothing changed" {
     fake_supply ACAD type=Mains online=0
     write_profile battery 'power_profile = power-saver'
     run pmm apply --dry-run
@@ -442,16 +439,14 @@ MOD
     [ "$status" -eq 0 ]
     [[ "$output" == *"0 changed, 1 unchanged"* ]]
     [ ! -e "$PMM_STUB_STATE/notify-send.calls" ]
-    [ ! -e "$PMM_STUB_STATE/paplay.calls" ]
 }
 
-@test "apply: notify = no and an empty sound send neither after a change" {
-    printf 'notify = no\nsound =\n' > "$XDG_CONFIG_HOME/power-mode-manager/pmm.conf"
+@test "apply: notify = no sends no notification after a change" {
+    printf 'notify = no\n' > "$XDG_CONFIG_HOME/power-mode-manager/pmm.conf"
     fake_supply ACAD type=Mains online=0
     write_profile battery 'power_profile = power-saver'
     run pmm apply
     [ "$status" -eq 0 ]
     [[ "$output" == *"1 changed"* ]]
     [ ! -e "$PMM_STUB_STATE/notify-send.calls" ]
-    [ ! -e "$PMM_STUB_STATE/paplay.calls" ]
 }

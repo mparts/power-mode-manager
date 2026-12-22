@@ -62,7 +62,6 @@ pmm_conf_parse() {
 declare -gA PMM_CFG=()
 declare -grA PMM_CFG_DEFAULTS=(
     [notify]=yes
-    [sound]=/usr/share/sounds/freedesktop/stereo/complete.oga
     [debounce]=2
     [poll_interval]=30
     [log_max_kb]=256
@@ -74,8 +73,6 @@ pmm_config_validate_global() {
         notify)
             [[ "$val" == yes || "$val" == no ]] && return 0
             pmm_err "pmm.conf: notify must be yes or no, got '$val'" ;;
-        sound)
-            return 0 ;;
         debounce|poll_interval|log_max_kb)
             [[ "$val" =~ ^[1-9][0-9]{0,5}$ ]] && return 0
             pmm_err "pmm.conf: $key must be a positive integer of at most 6 digits, got '$val'" ;;
@@ -397,25 +394,16 @@ pmm_summary() {
 }
 
 # Never fails, problems are WARNs in the log. `timeout 5` keeps a stuck D-Bus
-# or sound server from stalling apply.
+# from stalling apply.
 pmm_announce() {
-    local profile="$1" summary="$2" icon=battery snd="${PMM_CFG[sound]}"
+    local profile="$1" summary="$2" icon=battery
+    [[ "${PMM_CFG[notify]}" == yes ]] || return 0
     [[ "$profile" == ac ]] && icon=ac-adapter
-    if [[ "${PMM_CFG[notify]}" == yes ]]; then
-        if ! command -v notify-send >/dev/null; then
-            pmm_log WARN core "notify-send not found: no notification"
-        elif ! timeout 5 notify-send --app-name="Power Mode Manager" --icon="$icon" \
-                -- "Power mode: $profile" "$summary" >/dev/null 2>&1; then
-            pmm_log WARN core "notification failed"
-        fi
-    fi
-    [[ -n "$snd" ]] || return 0
-    if [[ ! -f "$snd" ]]; then
-        pmm_log WARN core "sound file not found: $snd"
-    elif ! command -v paplay >/dev/null; then
-        pmm_log WARN core "paplay not found: no sound"
-    elif ! timeout 5 paplay -- "$snd" >/dev/null 2>&1; then
-        pmm_log WARN core "playing $snd failed"
+    if ! command -v notify-send >/dev/null; then
+        pmm_log WARN core "notify-send not found: no notification"
+    elif ! timeout 5 notify-send --app-name="Power Mode Manager" --icon="$icon" \
+            -- "Power mode: $profile" "$summary" >/dev/null 2>&1; then
+        pmm_log WARN core "notification failed"
     fi
     return 0
 }

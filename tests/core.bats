@@ -31,14 +31,14 @@ setup() {
 }
 
 @test "config: comments, blanks and spacing are handled" {
-    printf '# comment\n\n  bluetooth   =  off   # trailing\nservice.foo@1.service=stopped\nsound =\n' \
+    printf '# comment\n\n  bluetooth   =  off   # trailing\nservice.foo@1.service=stopped\nempty =\n' \
         > "$BATS_TEST_TMPDIR/p.conf"
     load_core
     declare -A c=()
     pmm_conf_parse "$BATS_TEST_TMPDIR/p.conf" c
     [ "${c[bluetooth]}" = off ]
     [ "${c[service.foo@1.service]}" = stopped ]
-    [ -n "${c[sound]+set}" ] && [ -z "${c[sound]}" ]
+    [ -n "${c[empty]+set}" ] && [ -z "${c[empty]}" ]
     [ "${#c[@]}" -eq 3 ]
 }
 

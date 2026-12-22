@@ -6,7 +6,7 @@ load test_helper
 
 setup() {
     pmm_test_setup
-    write_profile pmm "notify = no" "sound =" "debounce = 1" "poll_interval = 1"
+    write_profile pmm "notify = no" "debounce = 1" "poll_interval = 1"
     write_profile ac "power_profile = performance"
     write_profile battery "power_profile = power-saver"
     stub_set power_profile balanced
@@ -79,7 +79,7 @@ event() { printf 'UDEV  [100.0] change   /devices/LNXSYSTM:00/ACPI0003:00/power_
 
 @test "daemon: unplug and replug within the debounce applies nothing" {
     # No poll may land while AC is off: only the debounce is under test.
-    write_profile pmm "notify = no" "sound =" "debounce = 1" "poll_interval = 30"
+    write_profile pmm "notify = no" "debounce = 1" "poll_interval = 30"
     start_daemon
     wait_log "profile ac done"
     # The event comes first, so the daemon is in its debounce while AC flaps.
@@ -98,12 +98,12 @@ event() { printf 'UDEV  [100.0] change   /devices/LNXSYSTM:00/ACPI0003:00/power_
     start_daemon
     wait_log "profile ac done"
 
-    write_profile pmm "notify = yes" "sound =" "debounce = 1" "poll_interval = 1"
+    write_profile pmm "notify = yes" "debounce = 1" "poll_interval = 1"
     fake_supply ACAD online=0
     wait_file_lines "$calls" 1
     grep -q "Power mode: battery" "$calls"
 
-    write_profile pmm "notify = maybe" "sound =" "debounce = 1" "poll_interval = 1"
+    write_profile pmm "notify = maybe" "debounce = 1" "poll_interval = 1"
     fake_supply ACAD online=1
     wait_log "pmm.conf is invalid"
     wait_file_lines "$calls" 2

@@ -79,11 +79,11 @@ The setting differs from what pmm last set. You or another program changed it af
 
 ## A command waits or hangs
 
-`apply` and `restore` wait for each other: only one runs at a time. A `service.*` start or stop can take up to 20 s, and a notification or sound up to 5 s. If `apply` waits much longer, look at the log for the last setting it started.
+`apply` and `restore` wait for each other: only one runs at a time. A `service.*` start or stop can take up to 20 s, and a notification up to 5 s. If `apply` waits much longer, look at the log for the last setting it started.
 
-## No notification or sound
+## No notification
 
-Both come only after a switch that changed something. If they're on in `pmm.conf` and still missing, the log says why: `notify-send not found`, `notification failed`, `sound file not found`, `paplay not found`.
+It comes only after a switch that changed something. If `notify = yes` in `pmm.conf` and it's still missing, the log says why: `notify-send not found` or `notification failed`.
 
 ## Getting back to where you started
 
