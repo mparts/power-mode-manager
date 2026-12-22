@@ -14,7 +14,15 @@ fi
 node() {
     local id="$1"
     case "$id" in
-        @DEFAULT_AUDIO_SINK@) default_sink; return ;;
+        @DEFAULT_AUDIO_SINK@)
+            # PMM_STUB_AUDIO_LATE=N: only the placeholder for the first N looks.
+            if [[ -n "${PMM_STUB_AUDIO_LATE:-}" ]] &&
+                (( $(wc -l < "$st/polls") <= PMM_STUB_AUDIO_LATE )); then
+                echo auto_null
+            else
+                default_sink
+            fi
+            return ;;
         @DEFAULT_AUDIO_SOURCE@)
             no_source && { echo "Object '$id' not found" >&2; exit 1; }
             echo source_a; return ;;
@@ -27,6 +35,7 @@ node() {
 
 if [[ "${1:-}" == status ]]; then
     d="$(default_sink)"
+    [[ -z "${PMM_STUB_AUDIO_LATE:-}" ]] || echo x >> "$st/polls"
     ma=" " mb=" "
     [[ "$d" == sink_a ]] && ma="*" || mb="*"
     src=""
@@ -61,13 +70,13 @@ fi
 n="$(node "${2:-}")" || exit 1
 case "${1:-}" in
     inspect)
-        printf 'id %s, type PipeWire:Interface:Node\n  * node.name = "%s"\n' "${name_id[$n]}" "$n" ;;
+        printf 'id %s, type PipeWire:Interface:Node\n  * node.name = "%s"\n' "${name_id[$n]:-40}" "$n" ;;
     get-volume)
+        m=""
+        [[ "$(mute_get "$n")" == yes ]] && m=" [MUTED]"
         if is_sink "$n"; then
-            awk '{ printf "Volume: %.2f\n", $1 / 100 }' <<< "$(vol_get "$n")"
+            awk -v m="$m" '{ printf "Volume: %.2f%s\n", $1 / 100, m }' <<< "$(vol_get "$n")"
         else
-            m=""
-            [[ "$(mute_get "$n")" == yes ]] && m=" [MUTED]"
             printf 'Volume: 0.27%s\n' "$m"
         fi ;;
     set-volume)
@@ -75,7 +84,6 @@ case "${1:-}" in
         [[ "${3:-}" =~ ^([0-9]+)%$ ]] || { echo "stub wpctl: bad volume: ${3:-}" >&2; exit 2; }
         vol_set "$n" "${BASH_REMATCH[1]}" ;;
     set-mute)
-        is_sink "$n" && { echo "stub wpctl: set-mute on a sink" >&2; exit 2; }
         case "${3:-}" in
             1) mute_set "$n" yes ;;
             0) mute_set "$n" no ;;

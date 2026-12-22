@@ -4,6 +4,7 @@
 #   pactl info (with Default Sink/Source lines)
 #   pactl get-sink-volume DEV | set-sink-volume DEV N%
 #   pactl get-source-mute DEV | set-source-mute DEV 0|1
+#   pactl get-sink-mute DEV | set-sink-mute DEV 0|1
 # State and nodes: see audio_state.bash.
 # PMM_STUB_PACTL_FAIL=1 acts as if no PulseAudio server is running.
 if [[ "${PMM_STUB_PACTL_FAIL:-0}" == 1 ]]; then
@@ -30,7 +31,7 @@ source_() {
 case "${1:-}" in
     info)
         printf 'Server Name: stub\nDefault Sink: %s\n' "$(default_sink)"
-        no_source || echo "Default Source: source_a" ;;
+        if no_source; then echo "Default Source: $(default_sink).monitor"; else echo "Default Source: source_a"; fi ;;
     get-sink-volume)
         n="$(sink "${2:-}")" || exit 1
         v="$(vol_get "$n")"
@@ -40,11 +41,13 @@ case "${1:-}" in
         n="$(sink "${2:-}")" || exit 1
         [[ "${3:-}" =~ ^([0-9]+)%$ ]] || { echo "stub pactl: bad volume: ${3:-}" >&2; exit 2; }
         vol_set "$n" "${BASH_REMATCH[1]}" ;;
-    get-source-mute)
-        n="$(source_ "${2:-}")" || exit 1
+    get-source-mute|get-sink-mute)
+        [[ "$1" == *sink* ]] && f=sink || f=source_
+        n="$("$f" "${2:-}")" || exit 1
         printf 'Mute: %s\n' "$(mute_get "$n")" ;;
-    set-source-mute)
-        n="$(source_ "${2:-}")" || exit 1
+    set-source-mute|set-sink-mute)
+        [[ "$1" == *sink* ]] && f=sink || f=source_
+        n="$("$f" "${2:-}")" || exit 1
         case "${3:-}" in
             1) mute_set "$n" yes ;;
             0) mute_set "$n" no ;;

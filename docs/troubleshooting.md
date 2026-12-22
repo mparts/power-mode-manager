@@ -116,7 +116,7 @@ It comes only after a switch that changed something. If `notify = yes` in `pmm.c
 
 3. `pmm status` should now show `-` in the SAVED column for every setting.
 
-To stop pmm from starting at login, run `bash uninstall.sh` from the repository, or remove `~/.config/autostart/pmm.desktop`.
+To stop pmm from starting at login, run `bash uninstall.sh` from the repository, or remove `pmm.desktop` and `pmm-login.desktop` from `~/.config/autostart/`.
 
 If `saved.conf` is gone, set things back by hand, for example:
 

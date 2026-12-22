@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # PMM_KEYS_* is read by core
-# Module audio (opt-in): output volume 0-100 % and mic mute on the default
-# sink and source. wpctl (PipeWire) first, pactl (PulseAudio or pipewire-pulse)
+# Module audio (opt-in): output volume 0-100 %, output mute and mic mute on the
+# default sink and source. wpctl (PipeWire) first, pactl (PulseAudio or pipewire-pulse)
 # as fallback. Never boosts above 100 %.
 # Values are VALUE@NODE_NAME, so restore goes back to the device the value came
 # from even if the default changed in between.
 
-PMM_KEYS_audio=(volume mic)
+PMM_KEYS_audio=(volume sound mic)
 
 # Both tools translate their output (pactl prints "Stumm: ja" in German).
 # Run them in the C locale so the parsers below see English.
@@ -30,11 +30,19 @@ mod_audio_available() {
     msg="$(_audio_backend)" || { printf '%s\n' "$msg"; return 1; }
 }
 
-_audio_kind() { [[ "$1" == volume ]] && echo sink || echo source; }
+_audio_kind() { [[ "$1" == mic ]] && echo source || echo sink; }
 
 # Quiet: the caller reports a missing device. `pactl info` also works on
-# PulseAudio older than 15, which has no get-default-sink.
+# PulseAudio older than 15, which has no get-default-sink. auto_null is the
+# placeholder the server offers while there is no real device, as early at login.
+# PulseAudio then offers an output's monitor as the default source.
 _audio_default_name() {
+    local name
+    name="$(_audio_default_any "$@")" || return 1
+    [[ "$name" != auto_null* && "$name" != *.monitor ]] && printf '%s\n' "$name"
+}
+
+_audio_default_any() {
     local out line label
     if [[ "$1" == wpctl ]]; then
         [[ "$2" == sink ]] && label=@DEFAULT_AUDIO_SINK@ || label=@DEFAULT_AUDIO_SOURCE@
@@ -113,7 +121,7 @@ mod_audio_validate() {
         volume)
             pmm_whole_number val "$val" 0 999 || { echo "must be a whole number 0-100"; return 1; }
             (( val <= 100 )) || { echo "must be 0-100 (no boost above 100 %)"; return 1; } ;;
-        mic)
+        sound|mic)
             case "$val" in
                 mute|unmute) ;;
                 *) echo "must be mute or unmute"; return 1 ;;
@@ -156,12 +164,12 @@ mod_audio_get() {
             out="$(pmm_run audio _audio_pactl get-sink-volume "$dev")" || return 1
             [[ "$out" =~ ([0-9]+)% ]] || return 1
             val="${BASH_REMATCH[1]}" ;;
-        mic:wpctl)
+        sound:wpctl|mic:wpctl)
             out="$(pmm_run audio _audio_wpctl get-volume "$dev")" || return 1
             [[ "$out" == Volume:* ]] || return 1
             [[ "$out" == *"[MUTED]"* ]] && val=mute || val=unmute ;;
-        mic:pactl)
-            out="$(pmm_run audio _audio_pactl get-source-mute "$dev")" || return 1
+        sound:pactl|mic:pactl)
+            out="$(pmm_run audio _audio_pactl "get-$kind-mute" "$dev")" || return 1
             case "$out" in
                 "Mute: yes"*) val=mute ;;
                 "Mute: no"*)  val=unmute ;;
@@ -183,12 +191,12 @@ mod_audio_set() {
         pmm_log ERROR audio "$1: $kind '$name' not found"
         return 1
     }
-    [[ "$1" == mic && "$val" == mute ]] && flag=1
+    [[ "$val" == mute ]] && flag=1
     case "$1:$be" in
         volume:wpctl) pmm_run audio _audio_wpctl set-volume "$dev" "$val%" ;;
         volume:pactl) pmm_run audio _audio_pactl set-sink-volume "$dev" "$val%" ;;
-        mic:wpctl)    pmm_run audio _audio_wpctl set-mute "$dev" "$flag" ;;
-        mic:pactl)    pmm_run audio _audio_pactl set-source-mute "$dev" "$flag" ;;
+        *:wpctl)      pmm_run audio _audio_wpctl set-mute "$dev" "$flag" ;;
+        *:pactl)      pmm_run audio _audio_pactl "set-$kind-mute" "$dev" "$flag" ;;
         *) return 1 ;;
     esac
 }

@@ -1,9 +1,10 @@
 # Configuration
 
-pmm reads three files in `~/.config/power-mode-manager/` (or `$XDG_CONFIG_HOME/power-mode-manager/`):
+pmm reads four files in `~/.config/power-mode-manager/` (or `$XDG_CONFIG_HOME/power-mode-manager/`):
 
 - `ac.conf`: the settings applied while the charger is plugged in.
 - `battery.conf`: the settings applied on battery.
+- `login.conf`: the settings applied once at each login. Optional.
 - `pmm.conf`: options for pmm itself.
 
 The installer creates them from the files in `profiles/` and never writes over them later.
@@ -50,9 +51,9 @@ It exits `0` when there are no problems and `2` otherwise.
 
 ## Settings in `ac.conf` and `battery.conf`
 
-pmm applies them in this order: `power_profile`, `backlight`, `refresh_rate`, `bluetooth`, `kbd_backlight`, `service.*`, `volume` and `mic`.
+pmm applies them in this order: `power_profile`, `backlight`, `refresh_rate`, `bluetooth`, `kbd_backlight`, `service.*`, `mic`, `sound` and `volume`.
 
-The shipped profiles set `power_profile`, `refresh_rate`, `display`, `bluetooth` and `kbd_backlight`, and keep `backlight`, `volume`, `mic` and `service.*` commented out. Remove the `#` to use them.
+The shipped profiles set `power_profile`, `refresh_rate`, `display`, `bluetooth` and `kbd_backlight`, and keep `backlight`, `volume`, `sound`, `mic` and `service.*` commented out. Remove the `#` to use them.
 
 ### `power_profile`
 
@@ -108,12 +109,13 @@ backlight = last
 
 pmm asks Cinnamon's power daemon over D-Bus, the same path the brightness keys use, so the on-screen slider stays in step. Without it, pmm sets the `Backlight` property in `xrandr` of the first connected output that has one, rounding to the nearest step that property allows. This setting never changes colour gamma.
 
-### `volume` and `mic` (opt-in)
+### `volume`, `sound` and `mic` (opt-in)
 
 - `volume`: output volume, `0` to `100` %. Never above 100.
+- `sound`: `mute` or `unmute` the output. The volume level stays as it is.
 - `mic`: `mute` or `unmute`.
 
-Both act on the default output and input device at the time of the apply. pmm uses `wpctl` (PipeWire) and falls back to `pactl` (PulseAudio or pipewire-pulse). Without a default output, `volume` is skipped, and without a default input, `mic` is.
+They act on the default output and input device at the time of the apply. pmm uses `wpctl` (PipeWire) and falls back to `pactl` (PulseAudio or pipewire-pulse). Without a default output, `volume` and `sound` are skipped, and without a default input, `mic` is.
 
 Like `refresh_rate`, the value is recorded with its device, for example `35@alsa_output.pci-0000_65_00.6.analog-stereo`. `restore` puts the volume back on that device, even if the default changed in between.
 
@@ -130,6 +132,22 @@ service.syncthing.service = stopped
 - The unit must be loaded and not masked, and must allow a manual start and stop.
 - A `oneshot` unit without `RemainAfterExit=yes` can't be `running`: it is inactive again as soon as it has run.
 - pmm waits up to 20 s for a start or stop. Past that it reports the setting as failed, and systemd may still finish the job in the background.
+
+## Settings at login: `login.conf`
+
+`login.conf` takes the same settings as `ac.conf`, except `last`. pmm applies them once at each login, on AC and on battery. For example, to start every session silent:
+
+```
+sound = mute
+mic = mute
+```
+
+- Restarting the daemon, plugging in and waking from suspend don't apply it again. So you can unmute for the rest of the session.
+- pmm waits up to 15 seconds for the sound devices to appear.
+- Only the default output and microphone at login are muted. Headphones you connect later keep their own setting.
+- Don't put the same setting in `login.conf` and in `ac.conf` or `battery.conf`. At login both are applied, in no fixed order.
+- If you installed pmm before `login.conf` existed, copy it from `profiles/` or write your own.
+- To test it now, run `pmm apply --profile login`.
 
 ## Options in `pmm.conf`
 
@@ -157,6 +175,6 @@ bluetooth = on
 refresh_rate@DP-2 = 165.00@DP-2
 ```
 
-A setting tied to a device (`refresh_rate`, `volume`, `mic`) gets one line per device, as above. `pmm restore` sets each saved value, checks it took, and then removes its line. A value that can't be restored stays saved, so you can try again.
+A setting tied to a device (`refresh_rate`, `volume`, `sound`, `mic`) gets one line per device, as above. `pmm restore` sets each saved value, checks it took, and then removes its line. A value that can't be restored stays saved, so you can try again.
 
 `last-applied.conf`, in the same folder, holds the value pmm set last. If you change a setting by hand afterwards, `pmm status` marks it `drifted`. pmm does not fight hand changes: the next apply happens at the next plug or unplug, or when you run it.

@@ -13,7 +13,7 @@ Usage: pmm COMMAND [OPTIONS]
 Commands:
   status                    Show AC state, battery, the profile that applies
                             now and each setting's current/wanted/saved value
-  apply [--dry-run] [--profile ac|battery]
+  apply [--dry-run] [--profile ac|battery|login]
                             Apply the profile for the current AC state (or the
                             named one); --dry-run only prints the plan
   restore [--dry-run] [SETTING...]
@@ -126,8 +126,8 @@ cmd_apply() {
             --dry-run) dry=1 ;;
             --profile)
                 case "${2:-}" in
-                    ac|battery) profile="$2" ;;
-                    *) pmm_err "apply: --profile must be ac or battery"; return 2 ;;
+                    ac|battery|login) profile="$2" ;;
+                    *) pmm_err "apply: --profile must be ac, battery or login"; return 2 ;;
                 esac
                 shift ;;
             *) pmm_err "apply: unknown option '$1'"; return 2 ;;
@@ -144,8 +144,22 @@ cmd_apply() {
         fi
         profile="$PMM_AC_STATE"
     fi
-    pmm_profile_load "$profile" || return 2
+    # login.conf is optional, but its autostart entry always runs.
+    if [[ "$profile" == login && ! -f "$PMM_CONFIG_DIR/login.conf" ]]; then
+        printf 'No login.conf in %s: nothing changed.\n' "$PMM_CONFIG_DIR"
+        return 0
+    fi
+    if ! pmm_profile_load "$profile"; then
+        # The daemon logs its own failed applies. At login nobody sees stderr.
+        [[ "$profile" != login ]] || (( dry )) ||
+            pmm_log ERROR core "login.conf has invalid lines, nothing applied (see pmm config check)"
+        return 2
+    fi
     mapfile -t keys < <(pmm_keys_ordered "${!PMM_PROFILE[@]}")
+    if [[ "$profile" == login ]]; then
+        (( ${#keys[@]} )) || { printf 'login.conf sets nothing: nothing changed.\n'; return 0; }
+        (( dry )) || login_wait "${keys[@]}"
+    fi
 
     if (( dry )); then
         printf 'Plan for profile %s (dry run, nothing changes):\n' "$profile"
@@ -153,7 +167,7 @@ cmd_apply() {
         pmm_lock || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
         pmm_log_rotate
         pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
-        pmm_note_profile "$profile"
+        [[ "$profile" == login ]] || pmm_note_profile "$profile"
     fi
     pmm_resolve_keys "$dry" "${keys[@]}"
     for key in "${keys[@]}"; do
@@ -171,9 +185,27 @@ cmd_apply() {
         pmm_unlock
         summary="$(pmm_summary "$profile" changed count)"
         printf '%s\n' "$summary"
-        (( ${count[changed]:-0} == 0 )) || pmm_announce "$profile" "${summary#"$profile": }"
+        [[ "$profile" == login ]] || (( ${count[changed]:-0} == 0 )) || pmm_announce "$profile" "${summary#"$profile": }"
     fi
     (( ${count[failed]:-0} == 0 ))
+}
+
+# At login the sound server and its devices may come up after pmm. Runs before
+# the lock is taken, so the daemon's first apply doesn't wait for it.
+login_wait() {
+    local i key mod ready max="${PMM_LOGIN_WAIT:-15}"
+    for (( i = 0; ; i++ )); do
+        ready=1
+        for key in "$@"; do
+            mod="$(pmm_key_module "$key")"
+            ( "mod_${mod}_available" && pmm_key_available "$mod" "$key" ) >/dev/null 2>&1 ||
+                { ready=0; break; }
+        done
+        (( ! ready )) || return 0
+        (( i < max )) || break
+        sleep 1
+    done
+    pmm_log WARN core "login: $key still not available after $max s: applying anyway"
 }
 
 cmd_restore() {
@@ -247,7 +279,8 @@ cmd_config() {
     else
         printf 'pmm.conf: ok\n'
     fi
-    for name in ac battery; do
+    for name in ac battery login; do
+        [[ "$name" != login || -f "$PMM_CONFIG_DIR/login.conf" ]] || continue
         file_problems=0
         if [[ ! -f "$PMM_CONFIG_DIR/$name.conf" ]]; then
             printf '%s.conf: not found in %s\n' "$name" "$PMM_CONFIG_DIR"

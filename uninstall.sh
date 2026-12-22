@@ -16,7 +16,7 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CODE_DIR="$DATA_HOME/power-mode-manager"
 LINK="$HOME/.local/bin/pmm"
-AUTOSTART="$CONFIG_HOME/autostart/pmm.desktop"
+AUTOSTART_DIR="$CONFIG_HOME/autostart"
 
 ask() {
     local answer
@@ -49,7 +49,7 @@ if [[ -f "$PMM_SAVED_FILE" ]] && grep -q '^[^#[:space:]]' "$PMM_SAVED_FILE"; the
 fi
 
 remove=()
-for p in "$CODE_DIR" "$AUTOSTART" "$PMM_LOCK_FILE" "$PMM_DAEMON_LOCK_FILE"; do
+for p in "$CODE_DIR" "$AUTOSTART_DIR/pmm.desktop" "$AUTOSTART_DIR/pmm-login.desktop" "$PMM_LOCK_FILE" "$PMM_DAEMON_LOCK_FILE"; do
     [[ -e "$p" ]] && remove+=("$p")
 done
 # Only our link: a pmm command from somewhere else is left alone.

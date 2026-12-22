@@ -83,7 +83,7 @@ setup() {
     fake_supply ACAD type=Mains online=1
     run pmm apply --profile
     [ "$status" -eq 2 ]
-    [[ "$output" == *"--profile must be ac or battery"* ]]
+    [[ "$output" == *"--profile must be ac, battery or login"* ]]
     [ "$(stub_get power_profile)" = balanced ]
     [ ! -e "$(saved_file)" ]
 }

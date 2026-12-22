@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Power Mode Manager (login settings)
+Comment=Applies login.conf once, then exits
+Exec=@PMM@ apply --profile login
+Terminal=false
+X-GNOME-Autostart-enabled=true

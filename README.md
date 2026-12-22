@@ -15,7 +15,8 @@ Built and tested on an ASUS TUF A14 with Linux Mint (Cinnamon, X11). Nothing in 
 | `bluetooth` | `on`, `off` | `rfkill` |
 | `kbd_backlight` | `0` to the keyboard's maximum | UPower over D-Bus |
 | `backlight` | `1` to `100` %, or `last` on AC | Cinnamon over D-Bus, or `xrandr` |
-| `volume`, `mic` | `0` to `100` %, `mute` or `unmute` | `wpctl` or `pactl` |
+| `volume` | `0` to `100` % | `wpctl` or `pactl` |
+| `sound`, `mic` | `mute`, `unmute` | `wpctl` or `pactl` |
 | `service.<unit>` | `running`, `stopped` | `systemctl --user` |
 
 Every key and value is described in [docs/configuration.md](docs/configuration.md).
@@ -53,8 +54,8 @@ The installer lists what it will do and asks before it changes anything. It:
 
 - copies the code to `~/.local/share/power-mode-manager/`
 - links the command to `~/.local/bin/pmm`
-- creates `~/.config/power-mode-manager/` with `ac.conf`, `battery.conf` and `pmm.conf`, unless that folder already exists
-- adds `~/.config/autostart/pmm.desktop`, which starts `pmm daemon` at login
+- creates `~/.config/power-mode-manager/` with `ac.conf`, `battery.conf`, `login.conf` and `pmm.conf`, unless that folder already exists
+- adds `~/.config/autostart/pmm.desktop`, which starts `pmm daemon` at login, and `pmm-login.desktop`, which applies `login.conf` once at login
 
 `~/.local/bin` must be on your `PATH`. Then:
 
@@ -73,7 +74,7 @@ pmm apply [--dry-run]       apply the profile for the current AC state
 pmm apply --profile ac      apply a named profile (ac or battery)
 pmm restore [--dry-run]     put back every saved value
 pmm restore bluetooth       put back one setting
-pmm config check            check pmm.conf, ac.conf and battery.conf, change nothing
+pmm config check            check pmm.conf and the profiles, change nothing
 pmm daemon                  apply now, then again on every plug or unplug
 pmm log [-f]                show or follow the log
 ```
@@ -109,7 +110,7 @@ Exit codes: `0` all good, `1` one or more settings failed, `2` usage or config e
 
 | What | Where |
 |---|---|
-| Your config | `~/.config/power-mode-manager/{ac,battery,pmm}.conf` |
+| Your config | `~/.config/power-mode-manager/{ac,battery,login,pmm}.conf` |
 | Log | `~/.local/state/power-mode-manager/pmm.log` |
 | Saved original values | `~/.local/state/power-mode-manager/saved.conf` |
 | Last applied values | `~/.local/state/power-mode-manager/last-applied.conf` |

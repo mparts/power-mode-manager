@@ -8,8 +8,9 @@ How pmm works inside, and how to add a setting. For what each setting does, see 
 bin/pmm                  the command: parses arguments, runs status, apply, restore, config, daemon, log
 lib/core.sh              paths, config parsing, logging, AC detection, locks, saved state, the per-key flow
 lib/modules/<name>.sh    one file per group of settings
-profiles/                the shipped ac.conf, battery.conf and pmm.conf
+profiles/                the shipped ac.conf, battery.conf, login.conf and pmm.conf
 autostart/pmm.desktop    the login entry that starts `pmm daemon`
+autostart/pmm-login.desktop  the login entry that applies login.conf once
 install.sh uninstall.sh
 tests/                   bats tests, stub commands, fixtures
 ```
@@ -56,6 +57,10 @@ Each key ends with one outcome: changed, unchanged, skipped or failed. One key's
 `restore` does the reverse for each line of `saved.conf`, last saved first: set the saved value, get it again to check, then remove the line. A line that fails stays, so `restore` can be run again.
 
 `apply` and `restore` take a lock (`$XDG_RUNTIME_DIR/pmm.lock`), so they never run at the same time.
+
+## The login profile
+
+`pmm apply --profile login` runs once from its own autostart entry and exits. The daemon knows nothing about it, so restarting the daemon doesn't apply it again. Before it takes the lock, it waits up to 15 s until every key in `login.conf` is available, because the sound server can start later than pmm. It sends no notification, and does nothing if `login.conf` is missing or empty.
 
 ## Values tied to a device
 

@@ -11,7 +11,7 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CODE_DIR="$DATA_HOME/power-mode-manager"
 CONF_DIR="$CONFIG_HOME/power-mode-manager"
 LINK="$HOME/.local/bin/pmm"
-AUTOSTART="$CONFIG_HOME/autostart/pmm.desktop"
+AUTOSTART_DIR="$CONFIG_HOME/autostart"
 
 ask() {
     local answer
@@ -21,7 +21,7 @@ ask() {
 
 die() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 
-for f in bin/pmm lib/core.sh autostart/pmm.desktop profiles/ac.conf profiles/battery.conf profiles/pmm.conf; do
+for f in bin/pmm lib/core.sh autostart/pmm.desktop autostart/pmm-login.desktop profiles/{ac,battery,login,pmm}.conf; do
     [[ -f "$SRC/$f" ]] || die "$SRC/$f is missing. Run install.sh from the power-mode-manager repo."
 done
 # readlink -m: a symlinked ~/.local/share must not hide that the repo is the install folder.
@@ -46,7 +46,8 @@ else
 fi
 echo "  link the command     $LINK"
 echo "  config folder        $CONF_DIR ($conf_plan)"
-echo "  autostart entry      $AUTOSTART"
+echo "  autostart entries    $AUTOSTART_DIR/pmm.desktop"
+echo "                       $AUTOSTART_DIR/pmm-login.desktop"
 echo
 ask "Continue?" || { echo "Nothing changed."; exit 0; }
 echo
@@ -83,17 +84,19 @@ if [[ -d "$CONF_DIR" ]]; then
 else
     mkdir -p "$(dirname "$CONF_DIR")" || die "cannot create $(dirname "$CONF_DIR")"
     ctmp=$(mktemp -d "$(dirname "$CONF_DIR")/.pmm-config.XXXXXX") || die "cannot write next to $CONF_DIR"
-    if ! cp "$SRC"/profiles/{ac,battery,pmm}.conf "$ctmp/" || ! mv -T "$ctmp" "$CONF_DIR"; then
+    if ! cp "$SRC"/profiles/{ac,battery,login,pmm}.conf "$ctmp/" || ! mv -T "$ctmp" "$CONF_DIR"; then
         rm -rf "$ctmp"
         die "cannot copy the profiles to $CONF_DIR"
     fi
     echo "Copied the shipped profiles to $CONF_DIR"
 fi
 
-mkdir -p "$(dirname "$AUTOSTART")" || die "cannot create $(dirname "$AUTOSTART")"
-desktop=$(<"$SRC/autostart/pmm.desktop")
-printf '%s\n' "${desktop//@PMM@/$LINK}" > "$AUTOSTART" || die "cannot write $AUTOSTART"
-echo "Wrote $AUTOSTART"
+mkdir -p "$AUTOSTART_DIR" || die "cannot create $AUTOSTART_DIR"
+for f in pmm.desktop pmm-login.desktop; do
+    desktop=$(<"$SRC/autostart/$f")
+    printf '%s\n' "${desktop//@PMM@/$LINK}" > "$AUTOSTART_DIR/$f" || die "cannot write $AUTOSTART_DIR/$f"
+    echo "Wrote $AUTOSTART_DIR/$f"
+done
 
 echo
 echo "Done. Next:"
