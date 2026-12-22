@@ -35,10 +35,10 @@ Config files are parsed line by line into associative arrays. They are never sou
 
 ## Applying one setting
 
-`apply` loads the profile, sorts its keys into module order, and asks each module once whether it is available. Then for each key, in its own subshell:
+`apply` loads the profile, sorts its keys into module order, and asks each module once whether it is available and whether its options (such as `display`) are valid. Then for each key, in its own subshell:
 
 1. **Available?** If the module isn't, skip.
-2. **Options valid?** If the module has options (such as `display`) and one is wrong, fail.
+2. **Options valid?** If one of the module's options is wrong, fail.
 3. **Validate** the value. The module prints it in normal form (`60` becomes `60.00@DP-2`). Wrong value: fail.
 4. **Device there?** If the module's optional `key_available` says this key's device is missing, skip.
 5. **Get** the current value. Equal to the wanted one: `unchanged`, stop here.
@@ -121,9 +121,9 @@ The contract:
 | Part | Must |
 |---|---|
 | `PMM_KEYS_<name>` | List the keys, or glob patterns such as `'service.*'`. A key belongs to one module only. |
-| `mod_<name>_available` | Return `0` or print a reason and return `1`. Called once per apply, and also by `status` and `config check`. A missing tool or device is a skip, not an error. |
+| `mod_<name>_available` | Return `0` or print a reason and return `1`. Called once per `apply`, for each saved value in `restore`, and also by `status` and `config check`. A missing tool or device is a skip in `apply`. In `restore` it is a failure, and the saved value stays. |
 | `mod_<name>_validate KEY VALUE` | Print the value in the exact form `get` will print, so the compare in step 8 can match. |
-| `mod_<name>_get KEY [HINT]` | Print the current value. `HINT` is the wanted or saved value. It names the device for `VALUE@DEVICE` values and may be ignored otherwise. |
+| `mod_<name>_get KEY [HINT]` | Print the current value. `HINT` is the wanted or saved value. `status` passes the last applied value, or no hint if there is none, so `get` must work without one. The hint names the device for `VALUE@DEVICE` values and may be ignored otherwise. |
 | `mod_<name>_set KEY VALUE` | Change it. No need to check the result. |
 | `mod_<name>_key_available KEY` | Optional. Return `1` with a reason when this key's device is missing (no microphone, say), so only that key is skipped. |
 | `PMM_OPTS_<name>` | Optional. Config keys the module reads from `PMM_PROFILE` itself, such as `display`. Core checks them with `validate` but never gets, sets, saves or restores them. |

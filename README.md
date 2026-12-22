@@ -134,7 +134,7 @@ If pmm still holds saved original values, it offers to put them back first and s
 ## Development
 
 ```bash
-make lint   # shellcheck, and a check that bin/ and lib/ never call sudo, pkexec, doas or su
+make lint   # shellcheck, and a check that no code or install script calls sudo, pkexec, doas or su
 make test   # bats tests, with every external command replaced by a stub
 ```
 

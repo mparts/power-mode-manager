@@ -26,7 +26,7 @@ When the log grows past `log_max_kb`, its older half moves to `pmm.log.1`. `pmm 
 1. Is the daemon running?
 
    ```bash
-   pgrep -af 'pmm daemon'
+   pgrep -af 'bin/pmm daemon'
    ```
 
    It starts at login from `~/.config/autostart/pmm.desktop`. Right after installing, log out and back in. To start it now without logging out:
@@ -90,7 +90,7 @@ It comes only after a switch that changed something. If `notify = yes` in `pmm.c
 1. Stop the daemon, so the next plug event doesn't apply a profile again:
 
    ```bash
-   pkill -f 'pmm daemon'
+   pkill -f 'bin/pmm daemon'
    ```
 
    If an apply is running, the daemon finishes it first, then stops.
