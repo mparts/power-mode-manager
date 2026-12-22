@@ -120,7 +120,7 @@ status_settings() {
 cmd_apply() {
     local dry=0 profile="" key summary
     local -a keys=()
-    local -A count=() verdict=()
+    local -A count=()
     while (( $# )); do
         case "$1" in
             --dry-run) dry=1 ;;
@@ -149,30 +149,23 @@ cmd_apply() {
 
     if (( dry )); then
         printf 'Plan for profile %s (dry run, nothing changes):\n' "$profile"
-        pmm_resolve_keys "${keys[@]}"
-        pmm_options_verdicts 1 verdict "${keys[@]}"
-        for key in "${keys[@]}"; do
-            ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 1 "${verdict[$key]:-check}" )
-            pmm_count_rc "$?" count
-        done
-        (( ${count[failed]:-0} == 0 ))
-        return
+    else
+        pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+        pmm_log_rotate
+        pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
     fi
-
-    pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
-    pmm_log_rotate
-    pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
-    pmm_resolve_keys "${keys[@]}"
-    pmm_options_verdicts 0 verdict "${keys[@]}"
+    pmm_resolve_keys "$dry" "${keys[@]}"
     for key in "${keys[@]}"; do
-        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" 0 "${verdict[$key]:-check}" )
+        ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" "$dry" )
         pmm_count_rc "$?" count
     done
-    pmm_log INFO core "profile $profile done (${count[failed]:-0} failed)"
-    pmm_unlock
-    summary="$(pmm_summary "$profile" changed count)"
-    printf '%s\n' "$summary"
-    (( ${count[changed]:-0} == 0 )) || pmm_announce "$profile" "${summary#"$profile": }"
+    if (( ! dry )); then
+        pmm_log INFO core "profile $profile done (${count[failed]:-0} failed)"
+        pmm_unlock
+        summary="$(pmm_summary "$profile" changed count)"
+        printf '%s\n' "$summary"
+        (( ${count[changed]:-0} == 0 )) || pmm_announce "$profile" "${summary#"$profile": }"
+    fi
     (( ${count[failed]:-0} == 0 ))
 }
 
@@ -206,24 +199,20 @@ cmd_restore() {
 
     if (( dry )); then
         printf 'Restore plan (dry run, nothing changes):\n'
-        for key in "${keys[@]}"; do
-            ( pmm_restore_key "$key" 1 )
-            pmm_count_rc "$?" count
-        done
-        (( ${count[failed]:-0} == 0 ))
-        return
+    else
+        pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+        pmm_log_rotate
+        pmm_log INFO core "restoring ${#keys[@]} settings"
     fi
-
-    pmm_lock wait || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
-    pmm_log_rotate
-    pmm_log INFO core "restoring ${#keys[@]} settings"
     for key in "${keys[@]}"; do
-        ( pmm_restore_key "$key" 0 )
+        ( pmm_restore_key "$key" "$dry" )
         pmm_count_rc "$?" count
     done
-    pmm_log INFO core "restore done (${count[failed]:-0} failed)"
-    pmm_unlock
-    pmm_summary restore restored count
+    if (( ! dry )); then
+        pmm_log INFO core "restore done (${count[failed]:-0} failed)"
+        pmm_unlock
+        pmm_summary restore restored count
+    fi
     (( ${count[failed]:-0} == 0 ))
 }
 

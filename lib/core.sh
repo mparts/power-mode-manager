@@ -432,59 +432,30 @@ pmm_check_options() {
     return "$rc"
 }
 
-# Per-apply cache, filled in the parent shell so the per-key subshells inherit it.
-declare -gA PMM_KEY_MOD=() PMM_MOD_AVAIL=()
+# Filled once per apply in the parent shell, so the per-key subshells inherit it.
+declare -gA PMM_KEY_MOD=() PMM_MOD_AVAIL=() PMM_MOD_OPTS=()
 
+# Finds each key's module, and asks each module once whether it is available
+# and its options are valid. Options of unavailable modules are not checked:
+# their keys are skipped anyway.
 pmm_resolve_keys() {
-    local key mod msg
-    PMM_KEY_MOD=() PMM_MOD_AVAIL=()
+    local dry="$1" key mod msg
+    shift
+    PMM_KEY_MOD=() PMM_MOD_AVAIL=() PMM_MOD_OPTS=()
     for key in "$@"; do
         mod="$(pmm_key_module "$key")" || continue
         PMM_KEY_MOD["$key"]="$mod"
         [[ -n "${PMM_MOD_AVAIL[$mod]:-}" ]] && continue
-        if msg="$("mod_${mod}_available")"; then
-            PMM_MOD_AVAIL["$mod"]=yes
-        else
+        if ! msg="$("mod_${mod}_available")"; then
             PMM_MOD_AVAIL["$mod"]="no:$msg"
+            continue
         fi
-    done
-    return 0
-}
-
-pmm_mod_available() {
-    case "${PMM_MOD_AVAIL[$1]:-}" in
-        yes) return 0 ;;
-        no:*) printf '%s\n' "${PMM_MOD_AVAIL[$1]#no:}"; return 1 ;;
-    esac
-    "mod_${1}_available"
-}
-
-pmm_key_mod() {
-    if [[ -n "${PMM_KEY_MOD[$1]:-}" ]]; then
-        printf '%s\n' "${PMM_KEY_MOD[$1]}"
-    else
-        pmm_key_module "$1"
-    fi
-}
-
-# Unavailable modules get no verdict: their keys are skipped later anyway.
-pmm_options_verdicts() {
-    local dry="$1" key mod
-    local -n _pmm_verdict="$2"
-    local -A by_mod=()
-    shift 2
-    for key in "$@"; do
-        mod="$(pmm_key_mod "$key")" || continue
-        if [[ -z "${by_mod[$mod]+set}" ]]; then
-            if ! ( pmm_mod_available "$mod" >/dev/null ); then
-                by_mod[$mod]=""
-            elif ( pmm_check_options "$mod" "$dry" ); then
-                by_mod[$mod]=ok
-            else
-                by_mod[$mod]=bad
-            fi
+        PMM_MOD_AVAIL["$mod"]=yes
+        if pmm_check_options "$mod" "$dry"; then
+            PMM_MOD_OPTS["$mod"]=ok
+        else
+            PMM_MOD_OPTS["$mod"]=bad
         fi
-        [[ -n "${by_mod[$mod]}" ]] && _pmm_verdict["$key"]="${by_mod[$mod]}"
     done
     return 0
 }
@@ -514,24 +485,22 @@ pmm_forget_unchanged() {
         pmm_log WARN "$1" "$2: cannot drop the original saved for an unchanged setting"
 }
 
-# Flow: docs/architecture.md ("Applying one setting"). Run it in a subshell,
-# which exits with the outcome code. So module calls must not exit it: get,
-# validate and available run in $(...), set through pmm_mod_set.
+# Flow: docs/architecture.md ("Applying one setting"). Needs pmm_resolve_keys
+# first. Run it in a subshell, which exits with the outcome code. So module
+# calls must not exit it: get and validate run in $(...), set through pmm_mod_set.
 pmm_apply_key() {
-    local key="$1" val="$2" dry="$3" opts="${4:-check}" mod msg want cur after new_slot
-    mod="$(pmm_key_mod "$key")" || return 1
+    local key="$1" val="$2" dry="$3" mod msg want cur after new_slot
+    mod="${PMM_KEY_MOD[$key]}"
 
-    if ! msg="$(pmm_mod_available "$mod")"; then
-        pmm_skip_key "$key" "$mod" "$dry" "$msg"
+    if [[ "${PMM_MOD_AVAIL[$mod]}" != yes ]]; then
+        pmm_skip_key "$key" "$mod" "$dry" "${PMM_MOD_AVAIL[$mod]#no:}"
         return "$PMM_RC_SKIPPED"
     fi
-    case "$opts" in
-        check) pmm_check_options "$mod" "$dry" || return 1 ;;
-        bad)
-            [[ "$dry" == 1 ]] && printf '%s: not planned (invalid %s option)\n' "$key" "$mod" && return 1
-            pmm_log WARN "$mod" "$key: not applied, invalid $mod option"
-            return 1 ;;
-    esac
+    if [[ "${PMM_MOD_OPTS[$mod]}" == bad ]]; then
+        [[ "$dry" == 1 ]] && printf '%s: not planned (invalid %s option)\n' "$key" "$mod" && return 1
+        pmm_log WARN "$mod" "$key: not applied, invalid $mod option"
+        return 1
+    fi
     if ! want="$("mod_${mod}_validate" "$key" "$val")"; then
         [[ "$dry" == 1 ]] && printf '%s: invalid value %s (%s)\n' "$key" "'$val'" "$want" && return 1
         pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
