@@ -118,3 +118,29 @@ setup() {
     [ "$status" -eq 2 ]
     [[ "$output" == *"usage: pmm status"* ]]
 }
+
+@test "status: shows the power draw only while discharging" {
+    fake_supply ACAD type=Mains online=0
+    fake_supply BAT1 type=Battery capacity=87 status=Discharging power_now=12320000
+    run pmm status
+    [[ "$output" == *"Battery:  87% Discharging (BAT1), 12.3 W now"* ]]
+
+    fake_supply BAT1 status=Charging
+    run pmm status
+    [[ "$output" == *$'Battery:  87% Charging (BAT1)\n'* ]]
+}
+
+@test "status: works out the power draw from current and voltage" {
+    fake_supply BAT1 type=Battery capacity=87 status=Discharging current_now=-1000000 voltage_now=15960000
+    run pmm status
+    [[ "$output" == *"(BAT1), 16.0 W now"* ]]
+}
+
+@test "status: no power draw when the battery reports none or nonsense" {
+    fake_supply BAT1 type=Battery capacity=87 status=Discharging power_now=0
+    run pmm status
+    [[ "$output" == *$'(BAT1)\n'* ]]
+    fake_supply BAT1 power_now=abc
+    run pmm status
+    [[ "$output" == *$'(BAT1)\n'* ]]
+}

@@ -50,7 +50,8 @@ cmd_status() {
     esac
 
     if [[ -n "$PMM_BAT_NAME" ]]; then
-        printf 'Battery:  %s%% %s (%s)\n' "${PMM_BAT_CAPACITY:-?}" "${PMM_BAT_STATUS:-?}" "$PMM_BAT_NAME"
+        printf 'Battery:  %s%% %s (%s)%s\n' "${PMM_BAT_CAPACITY:-?}" "${PMM_BAT_STATUS:-?}" \
+            "$PMM_BAT_NAME" "${PMM_BAT_WATTS:+, $PMM_BAT_WATTS W now}"
     else
         printf 'Battery:  none found\n'
     fi

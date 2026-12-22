@@ -175,11 +175,32 @@ pmm_detect_battery() {
     PMM_BAT_NAME=""
     PMM_BAT_CAPACITY=""
     PMM_BAT_STATUS=""
+    PMM_BAT_WATTS=""
     pmm_find_supply Battery || return 0
     PMM_BAT_NAME="${PMM_SUPPLY_DIR##*/}"
     read -r PMM_BAT_CAPACITY < "$PMM_SUPPLY_DIR/capacity" 2>/dev/null
     read -r PMM_BAT_STATUS < "$PMM_SUPPLY_DIR/status" 2>/dev/null
+    [[ "$PMM_BAT_STATUS" == Discharging ]] && pmm_battery_watts
     return 0
+}
+
+# Sets PMM_BAT_WATTS, with one decimal. Batteries report either power_now (µW)
+# or current_now (µA) and voltage_now (µV). Some drivers use a minus sign while
+# discharging.
+pmm_battery_watts() {
+    local dir="$PMM_SUPPLY_DIR" uw="" ua="" uv=""
+    if [[ -r "$dir/power_now" ]]; then
+        read -r uw < "$dir/power_now"
+    elif [[ -r "$dir/current_now" && -r "$dir/voltage_now" ]]; then
+        read -r ua < "$dir/current_now"
+        read -r uv < "$dir/voltage_now"
+        ua="${ua#-}"
+        [[ "$ua" =~ ^[0-9]{1,8}$ && "$uv" =~ ^[0-9]{1,9}$ ]] && uw=$(( 10#$ua * 10#$uv / 1000000 ))
+    fi 2>/dev/null
+    uw="${uw#-}"
+    [[ "$uw" =~ ^[0-9]{1,12}$ ]] && (( 10#$uw > 0 )) || return 0
+    uw=$(( (10#$uw + 50000) / 100000 ))
+    PMM_BAT_WATTS="$(( uw / 10 )).$(( uw % 10 ))"
 }
 
 pmm_lock() {

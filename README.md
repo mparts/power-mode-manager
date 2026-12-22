@@ -94,6 +94,8 @@ Settings:
   kbd_backlight    1              0              -
 ```
 
+While discharging, the battery line ends with the power draw at that moment, such as `21.9 W now`, if the battery reports it. It can change by several watts within seconds, so compare a few readings.
+
 `pmm apply --dry-run` for the same state:
 
 ```
