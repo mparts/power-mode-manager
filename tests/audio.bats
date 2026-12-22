@@ -112,7 +112,8 @@ restore_after_default_change() {
     [ "$(stub_get volume.sink_a)" = 20 ]
     [ "$(stub_get volume.sink_b)" = 60 ]
     [ ! -s "$(saved_file)" ]
-    ! grep -q '^volume' "$(applied_file)"
+    run grep -q '^volume' "$(applied_file)"
+    [ "$status" -eq 1 ]
 }
 
 @test "audio: restore to a sink that is gone fails and keeps the saved value" {
@@ -151,7 +152,8 @@ no_source_skips_mic() {
     [ "$status" -eq 0 ]
     [ "$(stub_get volume.sink_a)" = 35 ]
     log | grep -q 'mic: skipped, no default source'
-    ! grep -q '^mic' "$(saved_file)"
+    run grep -q '^mic' "$(saved_file)"
+    [ "$status" -eq 1 ]
 
     write_profile battery 'mic = maybe'
     run pmm apply --profile battery
