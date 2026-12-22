@@ -367,6 +367,26 @@ MOD
     [[ "$output" =~ power_profile\ +performance\ +power-saver\ +balanced\ +drifted ]]
 }
 
+@test "status: columns line up with an audio node name and a long service key" {
+    local table header row before col
+    fake_supply ACAD type=Mains online=0
+    stub_set mic_mute.source_a no
+    write_profile battery 'power_profile = power-saver' 'mic = mute' \
+        'service.pipewire-pulse.service = stopped'
+    run pmm status
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ mic\ +unmute@source_a\ +mute\ +- ]]
+    mapfile -t table < <(sed -n '/^  SETTING/,$p' <<< "$output")
+    [ "${#table[@]}" -eq 4 ]
+    header="${table[0]}"
+    for row in "${table[@]:1}"; do
+        for col in CURRENT WANTED SAVED; do
+            before="${header%%"$col"*}"
+            [[ "${row:${#before}-1:2}" =~ ^\ [^\ ]$ ]]
+        done
+    done
+}
+
 @test "status: a module whose available exits doesn't end the table" {
     local mods="$BATS_TEST_TMPDIR/modules"
     mkdir -p "$mods"
