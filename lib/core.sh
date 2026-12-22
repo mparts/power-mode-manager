@@ -59,7 +59,8 @@ pmm_conf_parse() {
 }
 
 # Global options with their defaults, see docs/configuration.md.
-declare -gA PMM_CFG=(
+declare -gA PMM_CFG=()
+declare -grA PMM_CFG_DEFAULTS=(
     [notify]=yes
     [sound]=/usr/share/sounds/freedesktop/stereo/complete.oga
     [debounce]=2
@@ -82,24 +83,32 @@ pmm_config_validate_global() {
     return 1
 }
 
-# Returns 1 on any error: the caller exits 2 before anything changes.
+# Sets PMM_CFG to the defaults plus pmm.conf. On any error it returns 1 and
+# leaves PMM_CFG alone, so the daemon can keep its last valid options.
 pmm_config_load() {
     local file="$PMM_CONFIG_DIR/pmm.conf" key rc=0
-    [[ -f "$file" ]] || return 0
-    local -A user_cfg=()
-    pmm_conf_parse "$file" user_cfg || rc=1
+    local -A user_cfg=() cfg=()
+    for key in "${!PMM_CFG_DEFAULTS[@]}"; do
+        cfg["$key"]="${PMM_CFG_DEFAULTS[$key]}"
+    done
+    if [[ -f "$file" ]]; then
+        pmm_conf_parse "$file" user_cfg || rc=1
+    fi
     for key in "${!user_cfg[@]}"; do
-        if [[ -z "${PMM_CFG[$key]+set}" ]]; then
+        if [[ -z "${PMM_CFG_DEFAULTS[$key]+set}" ]]; then
             pmm_warn "pmm.conf: unknown key '$key' (ignored)"
             continue
         fi
         if pmm_config_validate_global "$key" "${user_cfg[$key]}"; then
-            PMM_CFG["$key"]="${user_cfg[$key]}"
+            cfg["$key"]="${user_cfg[$key]}"
         else
             rc=1
         fi
     done
-    return "$rc"
+    (( rc == 0 )) || return 1
+    for key in "${!cfg[@]}"; do
+        PMM_CFG["$key"]="${cfg[$key]}"
+    done
 }
 
 pmm_log() {

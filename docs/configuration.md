@@ -129,7 +129,7 @@ The values shown are the defaults. A missing key keeps its default.
 
 - `pmm apply` and `pmm status` read the profiles each time they run.
 - The daemon applies only when the AC state changes. After editing a profile, run `pmm apply` to use it now.
-- The daemon reads `pmm.conf` once, at start. A change takes effect at the next login.
+- The daemon reads `pmm.conf` at start and before each apply. A change takes effect at the next plug or unplug. If the file has a wrong value by then, the daemon logs a warning, keeps the options it had and still applies the profile.
 
 ## Saved values and drift
 

@@ -370,6 +370,8 @@ daemon_reconcile() {
         fi
         pmm_log INFO daemon "AC state ${DAEMON_LAST:-at start}: $PMM_AC_STATE"
         DAEMON_LAST="$PMM_AC_STATE"
+        pmm_config_load ||
+            pmm_log WARN daemon "pmm.conf is invalid (see pmm config check): keeping the previous options"
         rc=0
         # A stop signal (HUP at logout) lets the apply finish: the daemon
         # stops after it, not between saving an original and setting it.

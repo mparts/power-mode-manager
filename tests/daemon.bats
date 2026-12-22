@@ -42,6 +42,17 @@ wait_log() {
     return 1
 }
 
+# wait_file_lines FILE COUNT -> waits up to 5 s for FILE to have COUNT lines.
+wait_file_lines() {
+    local i
+    for (( i = 0; i < 50; i++ )); do
+        [[ -f "$1" && "$(wc -l < "$1")" -eq "$2" ]] && return 0
+        sleep 0.1
+    done
+    echo "$1 never had $2 lines" >&2
+    return 1
+}
+
 count_log() { grep -c -- "$1" "$LOG"; }
 
 event() { printf 'UDEV  [100.0] change   /devices/LNXSYSTM:00/ACPI0003:00/power_supply/ACAD (power_supply)\n' >> "$EVENTS"; }
@@ -80,6 +91,23 @@ event() { printf 'UDEV  [100.0] change   /devices/LNXSYSTM:00/ACPI0003:00/power_
     sleep 2.5
     [ "$(count_log 'applying profile')" -eq 1 ]
     [ "$(count_log 'applying profile battery')" -eq 0 ]
+}
+
+@test "daemon: reads pmm.conf before each apply, keeps the old options if it is invalid" {
+    local calls="$PMM_STUB_STATE/notify-send.calls"
+    start_daemon
+    wait_log "profile ac done"
+
+    write_profile pmm "notify = yes" "sound =" "debounce = 1" "poll_interval = 1"
+    fake_supply ACAD online=0
+    wait_file_lines "$calls" 1
+    grep -q "Power mode: battery" "$calls"
+
+    write_profile pmm "notify = maybe" "sound =" "debounce = 1" "poll_interval = 1"
+    fake_supply ACAD online=1
+    wait_log "pmm.conf is invalid"
+    wait_file_lines "$calls" 2
+    [ "$(stub_get power_profile)" = performance ]
 }
 
 @test "daemon: a second one exits 0 while one runs" {

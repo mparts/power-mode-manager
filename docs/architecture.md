@@ -69,7 +69,7 @@ Some values only make sense with the device they belong to. A module can return 
 2. It starts `udevadm monitor --udev --subsystem-match=power_supply` as a coprocess.
 3. Before the first apply it waits up to 10 s for `xrandr --query` to work, since the desktop may still be starting.
 4. It applies the profile for the current AC state.
-5. Then it loops. It waits for a udev event, or `poll_interval` seconds with none. After an event it waits `debounce` seconds and drops the events that came in meanwhile. Either way it reads the AC state again. If the state differs from the profile it last applied, it runs `apply` in the foreground, and checks again afterwards in case the state changed during the apply.
+5. Then it loops. It waits for a udev event, or `poll_interval` seconds with none. After an event it waits `debounce` seconds and drops the events that came in meanwhile. Either way it reads the AC state again. If the state differs from the profile it last applied, it reads `pmm.conf` again, runs `apply` in the foreground, and checks again afterwards in case the state changed during the apply.
 
 Without `udevadm`, or if the monitor stops, it keeps going on polling alone. A failed apply counts as applied: it is retried at the next AC change, not on every poll. `TERM`, `INT` and `HUP` stop it, after any apply in progress.
 
