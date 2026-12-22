@@ -12,6 +12,7 @@ pmm_init_paths() {
     PMM_LOG_FILE="$PMM_STATE_DIR/pmm.log"
     PMM_SAVED_FILE="$PMM_STATE_DIR/saved.conf"
     PMM_APPLIED_FILE="$PMM_STATE_DIR/last-applied.conf"
+    PMM_AC_VALUES_FILE="$PMM_STATE_DIR/ac-values.conf"
     if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
         PMM_LOCK_FILE="$XDG_RUNTIME_DIR/pmm.lock"
     else
@@ -272,8 +273,10 @@ pmm_run() {
     return "$rc"
 }
 
-# Modules not listed here run afterwards, in name order.
-PMM_MODULE_ORDER=(power_profile display backlight bluetooth kbd_backlight services audio)
+# Modules not listed here run afterwards, in name order. backlight comes before
+# display, so a level of 0 is raised before the display mode changes
+# (lib/modules/backlight.sh says why).
+PMM_MODULE_ORDER=(power_profile backlight display bluetooth kbd_backlight services audio)
 PMM_MODULES=()
 
 # Each module declares PMM_KEYS_<name>=(key or glob pattern...).
@@ -342,15 +345,63 @@ pmm_keys_ordered() {
 }
 
 declare -gA PMM_PROFILE=()
+PMM_PROFILE_NAME=""
 
 pmm_profile_load() {
     local name="$1" file="$PMM_CONFIG_DIR/$1.conf"
     PMM_PROFILE=()
+    PMM_PROFILE_NAME="$name"
     if [[ ! -f "$file" ]]; then
         pmm_err "$file: not found (run install.sh, or copy profiles/$name.conf there)"
         return 1
     fi
     pmm_conf_parse "$file" PMM_PROFILE
+}
+
+# Keys a module lists in PMM_LAST_<module> accept `last` in ac.conf: the value
+# the setting had on AC before the battery profile changed it.
+pmm_takes_last() {
+    local keys="PMM_LAST_${1}[@]" k
+    for k in "${!keys}"; do
+        [[ "$k" == "$2" ]] && return 0
+    done
+    return 1
+}
+
+pmm_is_last() {
+    [[ "$3" == last && "$PMM_PROFILE_NAME" == ac ]] && pmm_takes_last "$1" "$2"
+}
+
+# Records the profile being applied. PMM_PREV_PROFILE is the one before it, so
+# a repeated battery apply can be told from an unplug.
+PMM_PREV_PROFILE=""
+pmm_note_profile() {
+    PMM_PREV_PROFILE="$(pmm_state_get "$PMM_APPLIED_FILE" _profile)"
+    pmm_state_set "$PMM_APPLIED_FILE" _profile "$1"
+}
+
+# Before the battery profile changes a key that ac.conf sets to `last`. Only the
+# first battery apply after AC sees the AC value. 0 is kept as 1, for the reason
+# in lib/modules/backlight.sh.
+pmm_remember_ac_value() {
+    local val="$3"
+    [[ "$PMM_PROFILE_NAME" == battery && "$PMM_PREV_PROFILE" != battery ]] || return 0
+    pmm_takes_last "$1" "$2" || return 0
+    [[ "$(pmm_state_get "$PMM_CONFIG_DIR/ac.conf" "$2")" == last ]] || return 0
+    [[ "$val" != 0 ]] || val=1
+    pmm_state_set "$PMM_AC_VALUES_FILE" "$2" "$val"
+}
+
+# After an AC apply, even a failed one: a value kept longer could replace a
+# newer hand change. The applied value goes too, so hand changes aren't drift.
+pmm_forget_ac_values() {
+    local key
+    rm -f "$PMM_AC_VALUES_FILE"
+    for key in "${!PMM_KEY_MOD[@]}"; do
+        pmm_is_last "${PMM_KEY_MOD[$key]}" "$key" "${PMM_PROFILE[$key]}" &&
+            pmm_state_unset "$PMM_APPLIED_FILE" "$key"
+    done
+    return 0
 }
 
 pmm_state_keys() {
@@ -488,7 +539,17 @@ pmm_apply_key() {
         pmm_log WARN "$mod" "$key: not applied, invalid $mod option"
         return 1
     fi
-    if ! want="$("mod_${mod}_validate" "$key" "$val")"; then
+    if pmm_is_last "$mod" "$key" "$val"; then
+        # Came from get, so like a saved original it needs no validate.
+        if ! want="$(pmm_state_get "$PMM_AC_VALUES_FILE" "$key")"; then
+            if [[ "$dry" == 1 ]]; then
+                printf '%s: left as it is (no AC value remembered)\n' "$key"
+            else
+                pmm_log INFO "$mod" "$key: left as it is (no AC value remembered)"
+            fi
+            return "$PMM_RC_UNCHANGED"
+        fi
+    elif ! want="$("mod_${mod}_validate" "$key" "$val")"; then
         [[ "$dry" == 1 ]] && printf '%s: invalid value %s (%s)\n' "$key" "'$val'" "$want" && return 1
         pmm_log ERROR "$mod" "$key: invalid value '$val': $want"
         return 1
@@ -501,6 +562,10 @@ pmm_apply_key() {
     if ! cur="$("mod_${mod}_get" "$key" "$want")"; then
         [[ "$dry" == 1 ]] && printf '%s: cannot read current value\n' "$key" && return 1
         pmm_log ERROR "$mod" "$key: cannot read current value"
+        return 1
+    fi
+    if [[ "$dry" != 1 ]] && ! pmm_remember_ac_value "$mod" "$key" "$cur"; then
+        pmm_log ERROR "$mod" "$key: cannot remember the AC value, not changing it"
         return 1
     fi
     if [[ "$cur" == "$want" ]]; then

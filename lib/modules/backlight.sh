@@ -1,11 +1,14 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034  # PMM_KEYS_* is read by core
-# Module backlight (opt-in): real panel backlight in percent, 5-100.
+# shellcheck disable=SC2034  # PMM_KEYS_* and PMM_LAST_* are read by core
+# Module backlight (opt-in): real panel backlight in percent, 1-100.
 # Prefers Cinnamon's power daemon over D-Bus (what the brightness keys use, so
 # the OSD and slider stay in sync). Falls back to the xrandr `Backlight`
 # output property. Never touches colour gamma.
+# Not 0: if the display mode changes while the level is 0, Cinnamon takes the
+# screen for one without a backlight, and the brightness keys stop working.
 
 PMM_KEYS_backlight=(backlight)
+PMM_LAST_backlight=(backlight)
 
 _BL_DEST=org.cinnamon.SettingsDaemon.Power.Screen
 _BL_PATH=/org/cinnamon/SettingsDaemon/Power
@@ -56,18 +59,18 @@ mod_backlight_available() {
 
 mod_backlight_validate() {
     local val="$2" backend
-    if ! pmm_whole_number val "$val" 5 100; then
-        echo "must be a whole percent from 5 to 100"
+    if ! pmm_whole_number val "$val" 1 100; then
+        echo "must be a whole percent from 1 to 100"
         return 1
     fi
     backend="$(_backlight_backend)" || { printf '%s\n' "$backend"; return 1; }
     if [[ "$backend" == xrandr ]]; then
         # Snap to what the property's range can hold, so verify can match,
-        # never below the 5 % floor (a coarse range could round to black).
+        # but never to 0.
         local raw
         _backlight_xrandr_read || { echo "xrandr query failed"; return 1; }
         raw="$(_backlight_to_raw "$val")"
-        while (( $(_backlight_to_pct "$raw") < 5 && raw < _BL_MAX )); do
+        while (( $(_backlight_to_pct "$raw") == 0 && raw < _BL_MAX )); do
             raw=$(( raw + 1 ))
         done
         val="$(_backlight_to_pct "$raw")"

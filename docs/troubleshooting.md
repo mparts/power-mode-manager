@@ -62,6 +62,16 @@ WARN  bluetooth     bluetooth: skipped, bluetooth is hard-blocked (hardware or a
 | `no PipeWire (wpctl) or PulseAudio (pactl) server`, `no default sink`, `no default source` | No sound server, or no output or input device right now. |
 | `systemctl not found`, `no systemd user manager` | `service.*` settings need a systemd user session. |
 
+## The brightness keys stopped working
+
+On Cinnamon this can happen when the refresh rate changes while the screen is at 0 % brightness. Cinnamon then takes the screen for one without a backlight, and the keys do nothing. Press `Ctrl+Alt+Esc` to restart Cinnamon. Your windows stay open. If the screen is too dim to work with, first set a level without Cinnamon, with your output's name from `xrandr`:
+
+```bash
+xrandr --output DP-2 --set Backlight 40
+```
+
+pmm never sets `backlight` to 0 in a profile, and it sets the level before the refresh rate. If a profile doesn't set `backlight`, avoid 0 % when you plug in or unplug.
+
 ## A setting failed
 
 `apply` exits `1` and the log has an `ERROR` line for it.

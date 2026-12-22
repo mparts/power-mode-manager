@@ -118,7 +118,7 @@ status_settings() {
 }
 
 cmd_apply() {
-    local dry=0 profile="" key summary
+    local dry=0 profile="" key summary rc keep=0
     local -a keys=()
     local -A count=()
     while (( $# )); do
@@ -153,13 +153,20 @@ cmd_apply() {
         pmm_lock || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
         pmm_log_rotate
         pmm_log INFO core "applying profile $profile (${#keys[@]} settings)"
+        pmm_note_profile "$profile"
     fi
     pmm_resolve_keys "$dry" "${keys[@]}"
     for key in "${keys[@]}"; do
         ( pmm_apply_key "$key" "${PMM_PROFILE[$key]}" "$dry" )
-        pmm_count_rc "$?" count
+        rc=$?
+        pmm_count_rc "$rc" count
+        # Skipped, say at login before the desktop is ready: a later AC apply
+        # can still put the AC value back.
+        (( rc != PMM_RC_SKIPPED )) ||
+            ! pmm_is_last "${PMM_KEY_MOD[$key]}" "$key" "${PMM_PROFILE[$key]}" || keep=1
     done
     if (( ! dry )); then
+        [[ "$profile" != ac || "$keep" == 1 ]] || pmm_forget_ac_values
         pmm_log INFO core "profile $profile done (${count[failed]:-0} failed)"
         pmm_unlock
         summary="$(pmm_summary "$profile" changed count)"
@@ -181,6 +188,14 @@ cmd_restore() {
         esac
         shift
     done
+    # Before the "nothing saved" exit: a value can be remembered with no original.
+    if (( ! dry )); then
+        pmm_lock || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
+        (( ${#keys[@]} )) || rm -f "$PMM_AC_VALUES_FILE"
+        for key in "${keys[@]}"; do
+            pmm_state_unset "$PMM_AC_VALUES_FILE" "$key"
+        done
+    fi
     # A key with no original stays, so pmm_restore_key says "nothing saved".
     if (( ${#keys[@]} )); then
         for key in "${keys[@]}"; do
@@ -190,9 +205,12 @@ cmd_restore() {
         done
         keys=("${slots[@]}")
     else
-        mapfile -t keys < <(pmm_state_keys "$PMM_SAVED_FILE")
+        # Last saved first: a saved backlight of 0 must come back after the
+        # refresh rate, for the reason in lib/modules/backlight.sh.
+        mapfile -t keys < <(pmm_state_keys "$PMM_SAVED_FILE" | tac)
     fi
     if (( ${#keys[@]} == 0 )); then
+        pmm_unlock
         printf 'Nothing saved: nothing to restore.\n'
         return 0
     fi
@@ -200,7 +218,6 @@ cmd_restore() {
     if (( dry )); then
         printf 'Restore plan (dry run, nothing changes):\n'
     else
-        pmm_lock || { pmm_err "cannot take lock $PMM_LOCK_FILE"; return 1; }
         pmm_log_rotate
         pmm_log INFO core "restoring ${#keys[@]} settings"
     fi
@@ -255,6 +272,7 @@ cmd_config() {
                 printf '  %s: not checked (%s unavailable: %s)\n' "$key" "$mod" "$msg"
                 continue
             fi
+            pmm_is_last "$mod" "$key" "${PMM_PROFILE[$key]}" && continue
             if ! msg="$("mod_${mod}_validate" "$key" "${PMM_PROFILE[$key]}")"; then
                 printf '  %s: invalid value %s (%s)\n' "$key" "'${PMM_PROFILE[$key]}'" "$msg"
                 file_problems=$((file_problems + 1))

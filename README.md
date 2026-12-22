@@ -14,7 +14,7 @@ Built and tested on an ASUS TUF A14 with Linux Mint (Cinnamon, X11). Nothing in 
 | `refresh_rate` | a rate in Hz, `min` or `max` | `xrandr` |
 | `bluetooth` | `on`, `off` | `rfkill` |
 | `kbd_backlight` | `0` to the keyboard's maximum | UPower over D-Bus |
-| `backlight` | `5` to `100` % | Cinnamon over D-Bus, or `xrandr` |
+| `backlight` | `1` to `100` %, or `last` on AC | Cinnamon over D-Bus, or `xrandr` |
 | `volume`, `mic` | `0` to `100` %, `mute` or `unmute` | `wpctl` or `pactl` |
 | `service.<unit>` | `running`, `stopped` | `systemctl --user` |
 
@@ -113,6 +113,7 @@ Exit codes: `0` all good, `1` one or more settings failed, `2` usage or config e
 | Log | `~/.local/state/power-mode-manager/pmm.log` |
 | Saved original values | `~/.local/state/power-mode-manager/saved.conf` |
 | Last applied values | `~/.local/state/power-mode-manager/last-applied.conf` |
+| Brightness from before unplugging | `~/.local/state/power-mode-manager/ac-values.conf` |
 | Code | `~/.local/share/power-mode-manager/` |
 
 All paths follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` when those are set.

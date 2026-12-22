@@ -53,7 +53,7 @@ Each key ends with one outcome: changed, unchanged, skipped or failed. One key's
 
 `apply --dry-run` runs steps 1 to 5 and prints the plan. It takes no lock and writes nothing.
 
-`restore` does the reverse for each line of `saved.conf`: set the saved value, get it again to check, then remove the line. A line that fails stays, so `restore` can be run again.
+`restore` does the reverse for each line of `saved.conf`, last saved first: set the saved value, get it again to check, then remove the line. A line that fails stays, so `restore` can be run again.
 
 `apply` and `restore` take a lock (`$XDG_RUNTIME_DIR/pmm.lock`), so they never run at the same time.
 
@@ -126,6 +126,7 @@ The contract:
 | `mod_<name>_get KEY [HINT]` | Print the current value. `HINT` is the wanted or saved value. `status` passes the last applied value, or no hint if there is none, so `get` must work without one. The hint names the device for `VALUE@DEVICE` values and may be ignored otherwise. |
 | `mod_<name>_set KEY VALUE` | Change it. No need to check the result. |
 | `mod_<name>_key_available KEY` | Optional. Return `1` with a reason when this key's device is missing (no microphone, say), so only that key is skipped. |
+| `PMM_LAST_<name>` | Optional. Keys that accept `last` in `ac.conf`. Core remembers the AC value in `ac-values.conf` before the battery profile changes it, and puts it back at the next AC apply, which clears it unless the key was skipped. `validate` never sees `last`. Not for `VALUE@DEVICE` keys. |
 | `PMM_OPTS_<name>` | Optional. Config keys the module reads from `PMM_PROFILE` itself, such as `display`. Core checks them with `validate` but never gets, sets, saves or restores them. |
 
 Conventions:

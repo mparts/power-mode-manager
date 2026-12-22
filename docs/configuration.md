@@ -50,7 +50,7 @@ It exits `0` when there are no problems and `2` otherwise.
 
 ## Settings in `ac.conf` and `battery.conf`
 
-pmm applies them in this order: `power_profile`, `refresh_rate`, `backlight`, `bluetooth`, `kbd_backlight`, `service.*`, `volume` and `mic`.
+pmm applies them in this order: `power_profile`, `backlight`, `refresh_rate`, `bluetooth`, `kbd_backlight`, `service.*`, `volume` and `mic`.
 
 The shipped profiles set `power_profile`, `refresh_rate`, `display`, `bluetooth` and `kbd_backlight`, and keep `backlight`, `volume`, `mic` and `service.*` commented out. Remove the `#` to use them.
 
@@ -86,7 +86,25 @@ The keyboard backlight level, from `0` (off) to the keyboard's maximum. `config 
 
 ### `backlight` (opt-in)
 
-The screen's backlight in percent, from `5` to `100`. The floor of 5 keeps the screen from going black.
+The screen's backlight in percent, from `1` to `100`. pmm refuses `0`: if the refresh rate changes while the level is 0, Cinnamon can lose track of the backlight and the brightness keys stop working (see [troubleshooting.md](troubleshooting.md)).
+
+In `ac.conf` it can also be `last`: the level the screen had on AC. For example, for a dim screen on battery and your own level back when you plug in:
+
+```
+# battery.conf
+backlight = 1
+
+# ac.conf
+backlight = last
+```
+
+- Before the battery profile changes the level, pmm remembers it in `~/.local/state/power-mode-manager/ac-values.conf`. Applying the battery profile again doesn't replace it.
+- Plugging in sets that level and forgets it, even if setting it failed. With no level remembered, pmm leaves the brightness alone.
+- pmm reads the level when it applies the battery profile, about 2 seconds after you unplug (`debounce`). A change you make in that time counts as the AC level.
+- A level of 0 is remembered as 1.
+- If Cinnamon has dimmed the idle screen at the moment you plug in or unplug, the level can come out wrong. Set it by hand once, or turn off dimming when idle in the power settings.
+- If you change the level by hand on battery, pmm leaves it until the battery profile is applied again.
+- `pmm restore` goes back to the level from before pmm first changed it, and forgets the remembered one.
 
 pmm asks Cinnamon's power daemon over D-Bus, the same path the brightness keys use, so the on-screen slider stays in step. Without it, pmm sets the `Backlight` property in `xrandr` of the first connected output that has one, rounding to the nearest step that property allows. This setting never changes colour gamma.
 
