@@ -9,8 +9,6 @@ setup() {
     stub_set power_profile balanced
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
-
 @test "config check: the shipped profiles are clean (exit 0)" {
     run pmm config check
     [ "$status" -eq 0 ]
@@ -30,7 +28,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [[ "$output" == *"config check: 3 problem(s)"* ]]
     [ "$(stub_get power_profile)" = balanced ]
     [ ! -e "$(saved_file)" ]
-    [ ! -e "$XDG_STATE_HOME/power-mode-manager/pmm.log" ]
+    [ ! -e "$(log_file)" ]
 }
 
 @test "config check: a bad pmm.conf is reported and the profiles are still checked" {

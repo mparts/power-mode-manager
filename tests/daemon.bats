@@ -11,7 +11,7 @@ setup() {
     write_profile battery "power_profile = power-saver"
     stub_set power_profile balanced
     fake_supply ACAD type=Mains online=1
-    LOG="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    LOG="$(log_file)"
     EVENTS="$PMM_STUB_STATE/udev.events"
     DAEMON_PID=""
 }

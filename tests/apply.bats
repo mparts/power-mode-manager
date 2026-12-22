@@ -9,8 +9,6 @@ setup() {
     stub_set power_profile balanced
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
-
 @test "apply --dry-run: plans both profiles and changes nothing" {
     run pmm apply --dry-run --profile battery
     [ "$status" -eq 0 ]
@@ -22,7 +20,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
 
     [ "$(stub_get power_profile)" = balanced ]
     [ ! -e "$(saved_file)" ]
-    [ ! -e "$XDG_STATE_HOME/power-mode-manager/pmm.log" ]
+    [ ! -e "$(log_file)" ]
 }
 
 @test "apply: profile follows AC state" {
@@ -45,7 +43,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [ "$(stub_get power_profile)" = power-saver ]
     grep -qx 'power_profile = balanced' "$(saved_file)"
     grep -qx 'power_profile = power-saver' "$(applied_file)"
-    grep -q 'power_profile: balanced → power-saver (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'power_profile: balanced → power-saver (verified)' "$(log_file)"
 }
 
 @test "apply: an already-correct value is not set again" {
@@ -54,14 +52,14 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
     [ ! -e "$(saved_file)" ]
-    grep -q 'power_profile: power-saver (unchanged)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'power_profile: power-saver (unchanged)' "$(log_file)"
 }
 
 @test "apply: a set that doesn't take effect fails verification (exit 1)" {
     export PMM_STUB_PPD_IGNORE_SET=1
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
-    grep -q 'not verified' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'not verified' "$(log_file)"
     run grep -q power_profile "$(applied_file)" 2>/dev/null
     [ "$status" -ne 0 ]
 }
@@ -71,7 +69,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
     [ "$(stub_get power_profile)" = balanced ]
-    grep -q "invalid value 'turbo'" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q "invalid value 'turbo'" "$(log_file)"
 }
 
 @test "apply: the first saved original is kept across applies" {
@@ -106,22 +104,13 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
 }
 
 @test "apply: a bad module option is reported once and fails only that module" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
-    cp "$PMM_REPO"/lib/modules/power_profile.sh "$mods/"
-    cat > "$mods/fake.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_fake=(alpha beta)
+    fake_module fake "alpha beta" '
 PMM_OPTS_fake=(mode)
-mod_fake_available() { :; }
 mod_fake_validate() {
     [[ "$1" == mode && "$2" != good ]] && { echo "must be good"; return 1; }
-    printf '%s\n' "$2"
-}
-mod_fake_get() { cat "$PMM_STUB_STATE/fake_$1" 2>/dev/null || echo 0; }
-mod_fake_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/fake_$1"; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+    echo "$2"
+}'
+    cp "$PMM_REPO"/lib/modules/power_profile.sh "$PMM_MODULES_DIR/"
     write_profile ac 'power_profile = performance' 'alpha = 1' 'beta = 2' 'mode = bad'
 
     run pmm apply --dry-run --profile ac
@@ -133,7 +122,7 @@ MOD
     run pmm apply --profile ac
     [ "$status" -eq 1 ]
     [[ "$output" == *"1 changed, 0 unchanged, 2 failed"* ]]
-    local log="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    local log="$(log_file)"
     [ "$(grep -c ERROR "$log")" -eq 1 ]
     grep -q "ERROR fake          mode: invalid value 'bad': must be good" "$log"
     grep -q "WARN  fake          alpha: not applied, invalid fake option" "$log"
@@ -143,17 +132,7 @@ MOD
 }
 
 @test "apply: each module's available runs once per apply" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
-    cat > "$mods/fake.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_fake=(alpha beta)
-mod_fake_available() { echo x >> "$PMM_STUB_STATE/fake_available"; }
-mod_fake_validate() { printf '%s\n' "$2"; }
-mod_fake_get() { cat "$PMM_STUB_STATE/fake_$1" 2>/dev/null || echo 0; }
-mod_fake_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/fake_$1"; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+    fake_module fake "alpha beta" 'mod_fake_available() { echo x >> "$PMM_STUB_STATE/fake_available"; }'
     write_profile ac 'alpha = 1' 'beta = 2'
 
     run pmm apply --dry-run --profile ac
@@ -168,34 +147,17 @@ MOD
 }
 
 @test "apply: a module whose set fails doesn't stop the other modules" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
-    cp "$PMM_REPO"/lib/modules/power_profile.sh "$mods/"
     # broken: alpha's set fails, beta's set exits the shell it runs in.
-    cat > "$mods/broken.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_broken=(alpha beta)
-mod_broken_available() { :; }
-mod_broken_validate() { printf '%s\n' "$2"; }
-mod_broken_get() { echo 0; }
-mod_broken_set() { [[ "$1" == beta ]] && exit 7; return 1; }
-MOD
+    fake_module broken "alpha beta" 'mod_broken_set() { [[ "$1" == beta ]] && exit 7; return 1; }'
+    cp "$PMM_REPO"/lib/modules/power_profile.sh "$PMM_MODULES_DIR/"
     # fine: runs after broken (unlisted modules go in name order).
-    cat > "$mods/fine.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_fine=(gamma)
-mod_fine_available() { :; }
-mod_fine_validate() { printf '%s\n' "$2"; }
-mod_fine_get() { cat "$PMM_STUB_STATE/fine_gamma" 2>/dev/null || echo 0; }
-mod_fine_set() { printf '%s\n' "$2" > "$PMM_STUB_STATE/fine_gamma"; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+    fake_module fine "gamma"
     write_profile ac 'power_profile = performance' 'alpha = 1' 'beta = 2' 'gamma = 3'
 
     run pmm apply --profile ac
     [ "$status" -eq 1 ]
     [[ "$output" == *"2 changed, 0 unchanged, 2 failed"* ]]
-    local log="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    local log="$(log_file)"
     grep -qE "ERROR +broken +alpha: setting 0 → 1 failed \(status 1\)" "$log"
     grep -qE "ERROR +broken +beta: setting 0 → 2 failed \(status 7\)" "$log"
     # gamma is applied after the failures, not before.
@@ -216,17 +178,9 @@ MOD
 }
 
 @test "apply: a failed set keeps an original saved by an earlier apply" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
-    cat > "$mods/flaky.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_flaky=(delta)
-mod_flaky_available() { :; }
-mod_flaky_validate() { printf '%s\n' "$2"; }
+    fake_module flaky "delta" '
 mod_flaky_get() { echo 5; }
-mod_flaky_set() { return 1; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+mod_flaky_set() { return 1; }'
     mkdir -p "$(dirname "$(saved_file)")"
     printf 'delta = 1\n' > "$(saved_file)"
     write_profile ac 'delta = 2'
@@ -237,23 +191,14 @@ MOD
 }
 
 @test "apply: a failed apply keeps the original only if the device changed" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
     # delta: set changes the value, then fails. epsilon: set "succeeds" but
     # the device ignores it, so verify fails with nothing changed.
-    cat > "$mods/flaky.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_flaky=(delta epsilon)
-mod_flaky_available() { :; }
-mod_flaky_validate() { printf '%s\n' "$2"; }
-mod_flaky_get() { cat "$PMM_STUB_STATE/flaky_$1" 2>/dev/null || echo 0; }
+    fake_module flaky "delta epsilon" '
 mod_flaky_set() {
     [[ "$1" == epsilon ]] && return 0
-    printf '%s\n' "$2" > "$PMM_STUB_STATE/flaky_$1"
+    echo "$2" > "$PMM_STUB_STATE/flaky_$1"
     return 1
-}
-MOD
-    export PMM_MODULES_DIR="$mods"
+}'
     write_profile ac 'delta = 1' 'epsilon = 2'
 
     run pmm apply --profile ac
@@ -265,39 +210,19 @@ MOD
 }
 
 @test "apply: a module whose set exits with an outcome code is counted as failed" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
     # exit 3 is PMM_RC_UNCHANGED: it must not be counted as unchanged.
-    cat > "$mods/quitter.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_quitter=(delta)
-mod_quitter_available() { :; }
-mod_quitter_validate() { printf '%s\n' "$2"; }
-mod_quitter_get() { echo 0; }
-mod_quitter_set() { exit 3; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+    fake_module quitter "delta" 'mod_quitter_set() { exit 3; }'
     write_profile ac 'delta = 1'
 
     run pmm apply --profile ac
     [ "$status" -eq 1 ]
     [ "${lines[-1]}" = "ac: 0 changed, 0 unchanged, 1 failed" ]
     grep -qE "ERROR +quitter +delta: setting 0 → 1 failed \(status 3\)" \
-        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+        "$(log_file)"
 }
 
 @test "restore: a module whose set exits with an outcome code is counted as failed" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
-    cat > "$mods/quitter.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_quitter=(delta)
-mod_quitter_available() { :; }
-mod_quitter_validate() { printf '%s\n' "$2"; }
-mod_quitter_get() { echo 0; }
-mod_quitter_set() { exit 3; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+    fake_module quitter "delta" 'mod_quitter_set() { exit 3; }'
     mkdir -p "$XDG_STATE_HOME/power-mode-manager"
     printf 'delta = 1\n' > "$(saved_file)"
 
@@ -305,7 +230,7 @@ MOD
     [ "$status" -eq 1 ]
     [ "${lines[-1]}" = "restore: 0 restored, 0 unchanged, 1 failed" ]
     grep -qE "ERROR +quitter +delta: restoring 0 → 1 failed \(status 3\)" \
-        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+        "$(log_file)"
     grep -qx 'delta = 1' "$(saved_file)"
 }
 
@@ -350,7 +275,7 @@ MOD
     run pmm restore
     [ "$status" -eq 0 ]
     [ "${lines[-1]}" = "restore: 1 restored, 0 unchanged, 0 failed" ]
-    grep -q 'core          restore done (0 failed)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'core          restore done (0 failed)' "$(log_file)"
 }
 
 @test "restore: a failed restore keeps the saved value for a retry" {
@@ -397,27 +322,10 @@ MOD
 }
 
 @test "status: a module whose available exits doesn't end the table" {
-    local mods="$BATS_TEST_TMPDIR/modules"
-    mkdir -p "$mods"
-    cp "$PMM_REPO"/lib/modules/power_profile.sh "$mods/"
-    cat > "$mods/quitter.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_quitter=(alpha)
-mod_quitter_available() { exit 5; }
-mod_quitter_validate() { printf '%s\n' "$2"; }
-mod_quitter_get() { echo 0; }
-mod_quitter_set() { :; }
-MOD
+    fake_module quitter "alpha" 'mod_quitter_available() { exit 5; }'
+    cp "$PMM_REPO"/lib/modules/power_profile.sh "$PMM_MODULES_DIR/"
     # zfine: runs after quitter (unlisted modules go in name order).
-    cat > "$mods/zfine.sh" <<'MOD'
-# shellcheck shell=bash
-PMM_KEYS_zfine=(gamma)
-mod_zfine_available() { :; }
-mod_zfine_validate() { printf '%s\n' "$2"; }
-mod_zfine_get() { echo 0; }
-mod_zfine_set() { :; }
-MOD
-    export PMM_MODULES_DIR="$mods"
+    fake_module zfine "gamma"
     fake_supply ACAD type=Mains online=1
     write_profile ac 'power_profile = performance' 'alpha = 1' 'gamma = 3'
 

@@ -6,11 +6,9 @@ load test_helper
 setup() {
     pmm_test_setup
     install_profiles
-    LOG="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    LOG="$(log_file)"
     mkdir -p "${LOG%/*}"
 }
-
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
 
 @test "log: prints the rotated log, then the current one" {
     printf 'old line\n' > "$LOG.1"

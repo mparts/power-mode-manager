@@ -55,7 +55,7 @@ setup() {
     fake_supply ACAD type=Mains online=1
     mkdir -p "$XDG_CONFIG_HOME/power-mode-manager"
     printf 'debounce = soon\n' > "$XDG_CONFIG_HOME/power-mode-manager/pmm.conf"
-    run "$PMM_REPO/bin/pmm" status
+    run pmm status
     [ "$status" -eq 2 ]
     [[ "$output" == *"debounce must be a positive integer"* ]]
 }
@@ -64,7 +64,7 @@ setup() {
     fake_supply ACAD type=Mains online=1
     mkdir -p "$XDG_CONFIG_HOME/power-mode-manager"
     printf 'notfy = yes\n' > "$XDG_CONFIG_HOME/power-mode-manager/pmm.conf"
-    run "$PMM_REPO/bin/pmm" status
+    run pmm status
     [ "$status" -eq 0 ]
     [[ "$output" == *"unknown key 'notfy'"* ]]
 }
@@ -103,7 +103,7 @@ setup() {
 @test "status: shows AC, battery and profile" {
     fake_supply ACAD type=Mains online=0
     fake_supply BAT1 type=Battery capacity=87 status=Discharging
-    run "$PMM_REPO/bin/pmm" status
+    run pmm status
     [ "$status" -eq 0 ]
     [[ "$output" == *"AC:       unplugged (ACAD)"* ]]
     [[ "$output" == *"Battery:  87% Discharging (BAT1)"* ]]
@@ -111,7 +111,7 @@ setup() {
 }
 
 @test "status: an extra argument is a usage error" {
-    run "$PMM_REPO/bin/pmm" status --bogus
+    run pmm status --bogus
     [ "$status" -eq 2 ]
     [[ "$output" == *"usage: pmm status"* ]]
 }

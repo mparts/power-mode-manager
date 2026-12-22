@@ -8,8 +8,6 @@ setup() {
     write_profile ac 'backlight = 70'
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
-
 # xrandr_backlight OUTPUT -> the Backlight property in the xrandr stub's state.
 xrandr_backlight() {
     xrandr --query --prop | awk -v out="$1" '
@@ -29,7 +27,7 @@ xrandr_backlight() {
     [ "$status" -eq 0 ]
     [ "$(stub_get backlight)" = 70 ]
     grep -qx 'backlight = 31' "$(saved_file)"
-    grep -q 'backlight: 31 → 70 (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'backlight: 31 → 70 (verified)' "$(log_file)"
     [ "$(xrandr_backlight DP-2)" = 31 ]   # D-Bus is preferred; xrandr untouched
 
     run pmm restore
@@ -46,7 +44,7 @@ xrandr_backlight() {
         [ "$(stub_get backlight)" = 31 ]
     done
     grep -q "backlight: invalid value '4': must be a whole percent from 5 to 100" \
-        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+        "$(log_file)"
 }
 
 @test "backlight: falls back to the xrandr Backlight property without D-Bus" {
@@ -69,7 +67,7 @@ xrandr_backlight() {
     run pmm apply --profile ac
     [ "$status" -eq 0 ]
     [ "$(xrandr_backlight DP-2)" = 1 ]
-    grep -q 'backlight: 43 → 14 (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'backlight: 43 → 14 (verified)' "$(log_file)"
 
     run pmm restore
     [ "$(xrandr_backlight DP-2)" = 3 ]

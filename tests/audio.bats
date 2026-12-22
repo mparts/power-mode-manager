@@ -8,10 +8,6 @@ setup() {
     write_profile battery 'volume = 35' 'mic = unmute'
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
-
-log() { cat "$XDG_STATE_HOME/power-mode-manager/pmm.log"; }
-
 @test "audio: apply and restore round-trip with wpctl" {
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
@@ -19,8 +15,8 @@ log() { cat "$XDG_STATE_HOME/power-mode-manager/pmm.log"; }
     [ "$(stub_get mic_mute.source_a)" = no ]
     grep -qx 'volume@sink_a = 20@sink_a' "$(saved_file)"
     grep -qx 'mic@source_a = mute@source_a' "$(saved_file)"
-    log | grep -q 'volume: 20@sink_a → 35@sink_a (verified)'
-    log | grep -q 'mic: mute@source_a → unmute@source_a (verified)'
+    grep -q 'volume: 20@sink_a → 35@sink_a (verified)' "$(log_file)"
+    grep -q 'mic: mute@source_a → unmute@source_a (verified)' "$(log_file)"
 
     run pmm restore
     [ "$status" -eq 0 ]
@@ -34,8 +30,8 @@ log() { cat "$XDG_STATE_HOME/power-mode-manager/pmm.log"; }
     [ "$status" -eq 1 ]
     [ ! -e "$PMM_STUB_STATE/volume.sink_a" ]
     [ ! -e "$PMM_STUB_STATE/mic_mute.source_a" ]
-    log | grep -q "volume: invalid value '101'"
-    log | grep -q "mic: invalid value 'maybe': must be mute or unmute"
+    grep -q "volume: invalid value '101'" "$(log_file)"
+    grep -q "mic: invalid value 'maybe': must be mute or unmute" "$(log_file)"
 }
 
 @test "audio: falls back to pactl when wpctl has no server" {
@@ -125,7 +121,7 @@ restore_after_default_change() {
     run pmm restore
     [ "$status" -eq 1 ]
     grep -qx 'volume@sink_gone = 20@sink_gone' "$(saved_file)"
-    log | grep -q "volume: sink 'sink_gone' not found"
+    grep -q "volume: sink 'sink_gone' not found" "$(log_file)"
     [ "$(stub_get volume.sink_a)" = 35 ]
 }
 
@@ -151,14 +147,14 @@ no_source_skips_mic() {
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
     [ "$(stub_get volume.sink_a)" = 35 ]
-    log | grep -q 'mic: skipped, no default source'
+    grep -q 'mic: skipped, no default source' "$(log_file)"
     run grep -q '^mic' "$(saved_file)"
     [ "$status" -eq 1 ]
 
     write_profile battery 'mic = maybe'
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
-    log | grep -q "mic: invalid value 'maybe'"
+    grep -q "mic: invalid value 'maybe'" "$(log_file)"
 }
 
 @test "audio: no default source skips mic, volume still applies (wpctl)" {
@@ -175,5 +171,5 @@ no_source_skips_mic() {
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
     [ ! -e "$(saved_file)" ]
-    log | grep -q 'no PipeWire (wpctl) or PulseAudio (pactl) server'
+    grep -q 'no PipeWire (wpctl) or PulseAudio (pactl) server' "$(log_file)"
 }

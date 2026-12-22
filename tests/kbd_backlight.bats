@@ -8,8 +8,6 @@ setup() {
     write_profile battery 'kbd_backlight = 0'
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
-
 # fake_kbd LEVEL MAX -> a sysfs kbd_backlight LED in the fake sysfs root.
 fake_kbd() {
     local d="$PMM_SYSFS/class/leds/asus::kbd_backlight"
@@ -24,7 +22,7 @@ kbd_sysfs() { cat "$PMM_SYSFS/class/leds/asus::kbd_backlight/brightness"; }
     [ "$status" -eq 0 ]
     [ "$(stub_get kbd_backlight)" = 0 ]
     grep -qx 'kbd_backlight = 1' "$(saved_file)"
-    grep -q 'kbd_backlight: 1 → 0 (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'kbd_backlight: 1 → 0 (verified)' "$(log_file)"
 
     run pmm restore
     [ "$status" -eq 0 ]
@@ -40,7 +38,7 @@ kbd_sysfs() { cat "$PMM_SYSFS/class/leds/asus::kbd_backlight/brightness"; }
         [ "$(stub_get kbd_backlight)" = 1 ]
     done
     grep -q "kbd_backlight: invalid value '4': must be a whole number from 0 to 3" \
-        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+        "$(log_file)"
 }
 
 @test "kbd_backlight: falls back to a writable sysfs LED without UPower" {
@@ -63,5 +61,5 @@ kbd_sysfs() { cat "$PMM_SYSFS/class/leds/asus::kbd_backlight/brightness"; }
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
     [ "$(kbd_sysfs)" = 2 ]
-    grep -q 'no writable sysfs kbd_backlight' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'no writable sysfs kbd_backlight' "$(log_file)"
 }

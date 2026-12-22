@@ -8,7 +8,6 @@ setup() {
     install_profiles
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
 use_fixture() { export PMM_STUB_XRANDR_FIXTURE="$PMM_REPO/tests/fixtures/xrandr/$1.txt"; }
 
 # current_rate OUTPUT -> the starred rate of OUTPUT in the stub's state.
@@ -37,7 +36,7 @@ current_rate() {
     [ "$status" -eq 0 ]
     [ "$(current_rate eDP-1)" = 48.00 ]
     [ "$(current_rate HDMI-1)" = 75.00 ]
-    grep -q 'refresh_rate: 60.02@eDP-1 → 48.00@eDP-1 (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'refresh_rate: 60.02@eDP-1 → 48.00@eDP-1 (verified)' "$(log_file)"
 }
 
 @test "display: a number picks the closest offered rate (60 -> 60.00, not 59.94)" {
@@ -61,7 +60,7 @@ current_rate() {
     run pmm apply --profile ac
     [ "$status" -eq 1 ]
     [ "$(current_rate DP-2)" = 60.00 ]
-    grep -q "invalid value '120': DP-2 mode 2560x1600 offers 60.00 165.00 Hz" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q "invalid value '120': DP-2 mode 2560x1600 offers 60.00 165.00 Hz" "$(log_file)"
 }
 
 @test "display: a disconnected named output is an error" {
@@ -69,8 +68,8 @@ current_rate() {
     run pmm apply --profile ac
     [ "$status" -eq 1 ]
     [ "$(current_rate DP-2)" = 60.00 ]
-    grep -q "ERROR display       display: invalid value 'HDMI-0': not connected" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
-    run grep -q "refresh_rate: invalid value" "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q "ERROR display       display: invalid value 'HDMI-0': not connected" "$(log_file)"
+    run grep -q "refresh_rate: invalid value" "$(log_file)"
     [ "$status" -ne 0 ]
 }
 

@@ -7,15 +7,13 @@ setup() {
     pmm_test_setup
 }
 
-pmm() { "$PMM_REPO/bin/pmm" "$@"; }
-
 @test "services: start a stopped unit, restore stops it" {
     write_profile battery 'service.a.service = running'
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
     [ "$(stub_get unit_a.service)" = active ]
     grep -qx 'service.a.service = stopped' "$(saved_file)"
-    grep -q 'service.a.service: stopped → running (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'service.a.service: stopped → running (verified)' "$(log_file)"
 
     run pmm restore
     [ "$status" -eq 0 ]
@@ -41,7 +39,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
     grep -q "service.bluetooth.service: invalid value 'stopped': bluetooth.service is not a user unit" \
-        "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+        "$(log_file)"
     [ ! -e "$PMM_STUB_STATE/unit_bluetooth.service" ]
     [ "$(stub_get unit_a.service)" = active ]
 }
@@ -51,7 +49,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
         'service.once.service = running' 'service.a = running'
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
-    local log="$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    local log="$(log_file)"
     grep -q 'masked.service is masked' "$log"
     grep -q "once.service is a oneshot unit and can't stay running" "$log"
     grep -q "'a' is not a supported unit name" "$log"
@@ -63,7 +61,7 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     write_profile battery 'service.a.service = running'
     run pmm apply --profile battery
     [ "$status" -eq 1 ]
-    grep -q 'service.a.service.*not verified' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'service.a.service.*not verified' "$(log_file)"
 }
 
 @test "services: a unit stuck restarting is stopped when the profile says stopped" {
@@ -72,5 +70,5 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     run pmm apply --profile battery
     [ "$status" -eq 0 ]
     [ "$(stub_get unit_b.service)" = inactive ]
-    grep -q 'service.b.service: restarting → stopped (verified)' "$XDG_STATE_HOME/power-mode-manager/pmm.log"
+    grep -q 'service.b.service: restarting → stopped (verified)' "$(log_file)"
 }

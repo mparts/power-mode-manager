@@ -3,7 +3,6 @@
 # $PMM_STUB_STATE/xrandr.txt; `--output O --mode M --rate R` moves the `*`
 # within O's mode M, and fails if M doesn't offer R.
 # `--output O --set Backlight N` changes O's Backlight property.
-# PMM_STUB_XRANDR_IGNORE_SET=1 makes a set succeed without changing anything.
 # PMM_STUB_XRANDR_NO_DISPLAY=1 fails every call, as with no X display.
 if [[ "${PMM_STUB_XRANDR_NO_DISPLAY:-0}" == 1 ]]; then
     echo "Can't open display" >&2
@@ -17,7 +16,6 @@ if [[ "${1:-}" == --query ]]; then
     exit 0
 fi
 if [[ "${1:-}" == --output && "${3:-}" == --mode && "${5:-}" == --rate && $# -eq 6 ]]; then
-    [[ "${PMM_STUB_XRANDR_IGNORE_SET:-0}" == 1 ]] && exit 0
     awk -v out="$2" -v mode="$4" -v rate="$6" '
         /^[^ \t]/ { inblk = ($1 == out) }
         inblk && /^   [^ ]/ {
