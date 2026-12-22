@@ -121,9 +121,9 @@ The values shown are the defaults. A missing key keeps its default.
 |---|---|---|---|
 | `notify` | `yes`, `no` | `yes` | Desktop notification after a switch that changed something. Needs `notify-send`. |
 | `sound` | a file path, or empty | `/usr/share/sounds/freedesktop/stereo/complete.oga` | Sound after a switch that changed something. Needs `paplay`. Empty for none. |
-| `debounce` | whole seconds, 1 or more | `2` | The daemon's wait after a plug event, so that a burst of events causes one apply. |
-| `poll_interval` | whole seconds, 1 or more | `30` | How often the daemon checks the AC state without an event. Also covers suspend and resume. |
-| `log_max_kb` | whole KB, 1 or more | `256` | Above this size, the older half of the log moves to `pmm.log.1`. |
+| `debounce` | whole seconds, 1 to 999999 | `2` | The daemon's wait after a plug event, so that a burst of events causes one apply. |
+| `poll_interval` | whole seconds, 1 to 999999 | `30` | How often the daemon checks the AC state without an event. Also covers suspend and resume. |
+| `log_max_kb` | whole KB, 1 to 999999 | `256` | Above this size, the older half of the log moves to `pmm.log.1`. |
 
 ## When changes take effect
 

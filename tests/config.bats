@@ -44,3 +44,10 @@ pmm() { "$PMM_REPO/bin/pmm" "$@"; }
     [[ "$output" == *$'battery.conf:\n  ok'* ]]
     [[ "$output" == *"config check: 2 problem(s)"* ]]
 }
+
+@test "config check: a poll_interval too large for read -t is refused (exit 2)" {
+    write_profile pmm 'poll_interval = 9223372036854775808'
+    run pmm config check
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"poll_interval must be a positive integer of at most 6 digits"* ]]
+}

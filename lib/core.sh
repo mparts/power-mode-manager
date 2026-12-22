@@ -77,8 +77,8 @@ pmm_config_validate_global() {
         sound)
             return 0 ;;
         debounce|poll_interval|log_max_kb)
-            [[ "$val" =~ ^[1-9][0-9]*$ ]] && return 0
-            pmm_err "pmm.conf: $key must be a positive integer, got '$val'" ;;
+            [[ "$val" =~ ^[1-9][0-9]{0,5}$ ]] && return 0
+            pmm_err "pmm.conf: $key must be a positive integer of at most 6 digits, got '$val'" ;;
     esac
     return 1
 }
