@@ -6,7 +6,7 @@ SHELL := /bin/bash
 # Shell sources to lint.
 LINT_DIRS  := bin lib
 LINT_ROOT  := install.sh uninstall.sh
-LINT_FILES  = $(shell find $(LINT_DIRS) -type f) $(LINT_ROOT) $(wildcard tests/*.bash)
+LINT_FILES  = $(shell find $(LINT_DIRS) -type f) $(LINT_ROOT) $(wildcard tests/*.bash tests/stubs/*)
 
 .PHONY: lint test check-root-free install uninstall
 
@@ -23,9 +23,11 @@ check-root-free:
 	fi; \
 	echo "root-free check: ok"
 
+# bats -j needs GNU parallel. moreutils has another program with that name.
+test: BATS_JOBS = $(shell parallel --version 2>/dev/null | grep -q '^GNU parallel' && echo -j 8)
 test:
 	@command -v bats >/dev/null || { echo "bats not found: install it (apt install bats)"; exit 1; }
-	bats tests/
+	bats $(BATS_JOBS) tests/
 
 install:
 	bash install.sh

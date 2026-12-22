@@ -130,11 +130,11 @@ event() { printf 'UDEV  [100.0] change   /devices/LNXSYSTM:00/ACPI0003:00/power_
 
 @test "daemon: polls when udevadm is missing" {
     # A PATH with the stubs and /usr/bin, minus every udevadm.
-    local dir="$BATS_TEST_TMPDIR/path" f
+    local dir="$BATS_TEST_TMPDIR/path"
     mkdir -p "$dir"
-    for f in "$PMM_REPO"/tests/stubs/* /usr/bin/*; do
-        [[ "${f##*/}" == udevadm || -e "$dir/${f##*/}" ]] || ln -s "$f" "$dir/"
-    done
+    ln -s /usr/bin/* "$dir/"
+    ln -sf "$PMM_REPO"/tests/stubs/* "$dir/"
+    rm "$dir/udevadm"
     PATH="$dir" start_daemon
     wait_log "udevadm not found: polling every 1 s"
     fake_supply ACAD online=0

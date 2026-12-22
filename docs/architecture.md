@@ -145,7 +145,7 @@ Then:
 
 ## Tests
 
-`make test` runs the bats tests in `tests/`. Nothing in them touches the real machine:
+`make test` runs the bats tests in `tests/`, 8 at a time if GNU parallel is installed. Nothing in them touches the real machine:
 
 - `pmm_test_setup` in `tests/test_helper.bash` points `HOME` and every `XDG_*` folder at a temp folder, and `PMM_SYSFS` at a fake `/sys`. `fake_supply ACAD type=Mains online=1` adds a power supply to it.
 - `tests/stubs/` comes first on `PATH`. Each stub stands in for a real command (`xrandr`, `powerprofilesctl`, `rfkill`, `busctl`, `systemctl`, `wpctl`, `pactl`, `udevadm`, `notify-send`) and keeps its state in a file under `$PMM_STUB_STATE`. `stub_set` and `stub_get` read and write that state.
@@ -153,4 +153,4 @@ Then:
 
 For a new module, write a stub that answers the calls the module makes and keeps the value in `$PMM_STUB_STATE/<name>`. `tests/stubs/powerprofilesctl` is a short one to copy. Then a test file in the style of `tests/bluetooth.bats`: write a profile with `write_profile`, run `pmm apply --profile battery`, check the stub's state, `saved.conf` and the log, then `pmm restore` and check the state is back. Also test a wrong value and the case where the tool or device is missing.
 
-`make lint` runs `shellcheck` on `bin/`, `lib/`, the install scripts and `tests/test_helper.bash`, plus the root-free check.
+`make lint` runs `shellcheck` on `bin/`, `lib/`, the install scripts, `tests/test_helper.bash` and `tests/stubs/`, plus the root-free check.
